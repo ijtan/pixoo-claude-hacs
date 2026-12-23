@@ -267,12 +267,18 @@ async def test_form_fits_an_entity_that_is_away(
     assert ("alert_states" in fields(flow, "alerts")) is words
 
 
-async def test_levels_follow_the_unit_into_the_form(hass, home):
+@pytest.mark.parametrize("unit", ["W", "Watt"])
+async def test_levels_follow_the_unit_into_the_form(hass, home, unit):
     hass.states.async_set("sensor.a", "3.4", {"unit_of_measurement": "kW"})
     hass.states.async_set("sensor.t", "70", {"unit_of_measurement": "°F"})
     await home.set_up(
         sensor(
-            "sensor.a", key="A", level_unit="W", unit="W", critical=3000, max_value=5000
+            "sensor.a",
+            key="A",
+            level_unit="W",
+            unit=unit,
+            critical=3000,
+            max_value=5000,
         ),
         sensor("sensor.t", key="T", level_unit="°C", warn=20, critical=25, margin=5),
     )

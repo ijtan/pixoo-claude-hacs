@@ -525,8 +525,8 @@ class SensorFlow(ConfigSubentryFlow):
                 level = abs(level - zero)  # a distance, not a point on the scale
             data[key] = float(f"{level:.6g}")
         data[CONF_LEVEL_UNIT] = new
-        if data.get(CONF_UNIT) == old:
-            del data[CONF_UNIT]
+        # It was written for the old numbers, in whatever spelling.
+        data.pop(CONF_UNIT, None)
 
     def _hidden(self, schema: vol.Schema) -> dict[str, Any]:
         """Return the stored settings this form has no field for."""

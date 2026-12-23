@@ -3,125 +3,577 @@
     "step": {
       "user": {
         "title": "Add your Pixoo 64",
-        "description": "Show your Claude usage on a Divoom Pixoo 64. Make sure the panel is on your network and 'LAN control' is enabled in the Divoom app.",
+        "description": "The panel must be switched on and on the same network as Home Assistant.",
         "data": {
           "name": "Name",
           "ip_address": "IP address"
         },
         "data_description": {
-          "name": "Friendly name for this Pixoo in Home Assistant.",
-          "ip_address": "Local IP of the Pixoo, e.g. 192.168.1.50. Find it in the Divoom app under Device settings."
+          "name": "The name of the device in Home Assistant.",
+          "ip_address": "Shown in the Divoom app under the device settings. A fixed address in your router saves you from changing it later."
+        }
+      },
+      "reconfigure": {
+        "title": "Change the address of {name}",
+        "description": "Use this when the panel got a new IP address.",
+        "data": {
+          "ip_address": "IP address"
+        },
+        "data_description": {
+          "ip_address": "Shown in the Divoom app under the device settings."
         }
       }
     },
     "error": {
-      "cannot_connect": "Couldn't reach the Pixoo at that address. Check the IP and that 'LAN control' is on in the Divoom app."
+      "cannot_connect": "No panel answered at this address. Check the address and that the panel is on.",
+      "invalid_host": "This is not an IP address or host name. Enter only the address, without http or a path."
     },
     "abort": {
-      "already_configured": "This Pixoo is already set up."
+      "already_configured": "This panel is already set up."
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "Pixoo Claude settings",
-        "description": "Choose what the panel shows and how bright it is.",
+        "title": "What the panel shows",
+        "description": "Sensors and pages are added on the integration page. Brightness is the light entity of the panel.",
         "data": {
-          "ip_address": "IP address",
-          "claude_enabled": "Show Claude usage",
-          "cloud_when_idle": "Use the cloud channel when idle",
-          "invert": "Show remaining instead of used",
-          "flash_threshold": "Flash a bar at or above this %",
-          "dance": "Animate the Claude mascot",
+          "claude_enabled": "Claude usage page",
+          "codex_enabled": "Codex usage page",
+          "combine_usage": "Claude and Codex on one page",
+          "invert": "Show what is left instead of what is used",
           "page_seconds": "Seconds per page",
-          "alert_priority": "Breached sensors take over",
-          "bars_per_page": "Sensor bars per page",
-          "show_clock": "Show the clock",
-          "brightness": "Brightness"
+          "bars_per_page": "Sensors per automatic page",
+          "cloud_when_idle": "Divoom channel when nothing is going on"
         },
         "data_description": {
-          "ip_address": "Change this if your Pixoo's IP has moved.",
-          "claude_enabled": "Master switch. When off, the panel is handed back to the Divoom cloud channel instead of holding a stale frame.",
-          "cloud_when_idle": "When there's no active session (usage at 0%), switch to the Divoom cloud channel and return automatically once usage picks up.",
-          "invert": "Display how much is left (100 − used %) rather than how much has been used. Bars still turn red as you run low.",
-          "flash_threshold": "A bar blinks once usage reaches this percentage (a 100%/FULL bar always flashes). Set to 100 to only flash when maxed.",
-          "dance": "Give the Claude mascot a gentle idle bob. Pauses while a bar is flashing so the alert stays clear.",
-          "page_seconds": "How long each page (Claude usage, then each monitored sensor) stays on screen before rotating.",
-          "alert_priority": "When a monitored sensor crosses its alert threshold, show only the breached sensor(s) until they clear, instead of waiting for their turn in the rotation.",
-          "bars_per_page": "How many monitored-sensor bars to stack on one page (1-4). More bars means denser, smaller rows.",
-          "show_clock": "Show the current time in the top-right of the header.",
-          "brightness": "Panel brightness, 0–100."
+          "claude_enabled": "Appears by itself when the Claude Usage integration is installed.",
+          "codex_enabled": "Appears by itself when the Codex Usage integration is installed.",
+          "combine_usage": "Saves a page, with smaller text.",
+          "invert": "Colours still follow what is used, so a nearly empty bar is red.",
+          "page_seconds": "A page can have its own time.",
+          "bars_per_page": "Sensors that you did not put on a page share automatic pages.",
+          "cloud_when_idle": "Hides unused Claude and Codex pages. When no page is left, the panel shows its own Divoom channel until there is something to show."
+        },
+        "sections": {
+          "alerts": {
+            "name": "Alerts",
+            "data": {
+              "alert_priority": "Critical sensors take over the panel",
+              "alert_seconds": "Take over for",
+              "highlights": "Highlight usage at 50, 75 and 90 %",
+              "flash_threshold": "Usage is critical from"
+            },
+            "data_description": {
+              "alert_priority": "Once per alert. After that the page stays in the rotation, in red.",
+              "highlights": "Shows the usage page once when a level is passed."
+            }
+          },
+          "look": {
+            "name": "Look",
+            "data": {
+              "theme": "Colours",
+              "show_clock": "Show the clock",
+              "dance": "Animate pages"
+            },
+            "data_description": {
+              "dance": "Plays a short animation each time a page appears. Alerts are animated either way."
+            }
+          }
         }
       }
-    },
-    "error": {
-      "cannot_connect": "Couldn't reach the Pixoo at that address. Check the IP and that 'LAN control' is on in the Divoom app."
     }
   },
   "config_subentries": {
     "monitored_sensor": {
       "initiate_flow": {
-        "user": "Add monitored sensor"
+        "user": "Add sensor",
+        "reconfigure": "Change sensor"
       },
-      "entry_type": "Monitored sensor",
-      "error": {
-        "invalid_monitor_config": "Check the monitored sensor settings and try again.",
-        "invalid_range": "Maximum value must be greater than minimum value.",
-        "threshold_range": "In Percentage mode, the alert threshold must be between 0 and 100."
-      },
+      "entry_type": "Sensor",
       "step": {
         "user": {
-          "title": "Add monitored sensor",
-          "description": "Show a sensor as a rotating page on the panel, with an optional alert when it crosses a threshold.",
+          "title": "Add a sensor",
+          "description": "Pick an entity. The next step is optional.",
           "data": {
             "entity_id": "Entity",
-            "label": "Label",
-            "min_value": "Minimum value",
-            "max_value": "Maximum value",
-            "value_type": "Value display",
-            "unit": "Unit",
-            "threshold": "Alert threshold",
-            "icon": "Icon",
-            "color": "Accent color"
+            "label": "Name on the panel"
           },
           "data_description": {
-            "entity_id": "The sensor entity to track.",
-            "label": "Label shown above the bar. Defaults to the entity name.",
-            "min_value": "Sensor value that maps to 0% on the bar.",
-            "max_value": "Sensor value that maps to 100% on the bar.",
-            "value_type": "Show a percentage or the raw sensor value under the bar.",
-            "unit": "Unit suffix for raw display. Leave blank to use the entity's own unit.",
-            "threshold": "Flash the bar at or above this. In Percentage mode enter 0-100; in Raw value mode enter the raw value. Set to 0 for no alert.",
-            "icon": "Small icon shown next to the label.",
-            "color": "Accent color for the icon and label (the bar keeps its danger color)."
+            "entity_id": "The only thing you have to choose. Numbers, on/off, open/closed, times and plain words all work.",
+            "label": "Short names look best. Leave empty to use the entity's name."
           }
         },
         "reconfigure": {
-          "title": "Edit monitored sensor",
-          "description": "Update the settings for this monitored sensor.",
+          "title": "Change a sensor",
           "data": {
             "entity_id": "Entity",
-            "label": "Label",
-            "min_value": "Minimum value",
-            "max_value": "Maximum value",
-            "value_type": "Value display",
-            "unit": "Unit",
-            "threshold": "Alert threshold",
-            "icon": "Icon",
-            "color": "Accent color"
+            "label": "Name on the panel"
           },
           "data_description": {
-            "entity_id": "The sensor entity to track.",
-            "label": "Label shown above the bar. Defaults to the entity name.",
-            "min_value": "Sensor value that maps to 0% on the bar.",
-            "max_value": "Sensor value that maps to 100% on the bar.",
-            "value_type": "Show a percentage or the raw sensor value under the bar.",
-            "unit": "Unit suffix for raw display. Leave blank to use the entity's own unit.",
-            "threshold": "Flash the bar at or above this. In Percentage mode enter 0-100; in Raw value mode enter the raw value. Set to 0 for no alert.",
-            "icon": "Small icon shown next to the label.",
-            "color": "Accent color for the icon and label (the bar keeps its danger color)."
+            "entity_id": "The only thing you have to choose. Numbers, on/off, open/closed, times and plain words all work.",
+            "label": "Short names look best. Leave empty to use the entity's name."
+          }
+        },
+        "details": {
+          "title": "{name}",
+          "description": "You can submit this as it is and change it later.",
+          "data": {
+            "widget": "Shown as"
+          },
+          "data_description": {
+            "widget": "Automatic picks what suits the value and the space."
+          },
+          "sections": {
+            "alerts": {
+              "name": "Alerts",
+              "description": "Leave the levels empty for no alert.",
+              "data": {
+                "direction": "What is bad",
+                "warn": "Warning from",
+                "critical": "Critical from",
+                "margin": "Ends after coming back by",
+                "alert_states": "Critical in these states",
+                "hold_minutes": "Only after"
+              },
+              "data_description": {
+                "warn": "Changes the colour.",
+                "critical": "Turns red and can take over the panel.",
+                "margin": "Keeps an alert from switching on and off around the level. Leave empty for a sensible value.",
+                "alert_states": "For example, open for a door that should be closed.",
+                "hold_minutes": "The value must stay bad this long, so a short spike is ignored."
+              }
+            },
+            "look": {
+              "name": "Look",
+              "data": {
+                "icon": "Icon",
+                "color": "Colour",
+                "unit": "Unit",
+                "precision": "Decimals",
+                "min_value": "Bar starts at",
+                "max_value": "Bar ends at",
+                "history_hours": "Trend line covers",
+                "zero_is_off": "Zero means off"
+              },
+              "data_description": {
+                "unit": "Leave empty to use the entity's unit.",
+                "precision": "Leave empty to use the entity's setting.",
+                "min_value": "Leave both empty if the value has no fixed range.",
+                "history_hours": "Trend lines need the recorder.",
+                "zero_is_off": "For devices that report 0 when they are switched off. Shows off, without an alert."
+              }
+            }
           }
         }
+      },
+      "error": {
+        "invalid_range": "The bar must end above where it starts.",
+        "levels_swapped": "The critical level must be further in the bad direction than the warning level."
+      }
+    },
+    "page": {
+      "initiate_flow": {
+        "user": "Add page",
+        "reconfigure": "Change page"
+      },
+      "entry_type": "Page",
+      "step": {
+        "user": {
+          "title": "Add a page",
+          "description": "Sensors without a page of their own are shown automatically, so pages are optional.",
+          "menu_options": {
+            "sensors": "Sensors",
+            "usage": "Usage limits",
+            "job": "Something that finishes"
+          },
+          "menu_option_descriptions": {
+            "sensors": "One to four of your sensors together",
+            "usage": "Percentages that reset, such as a data plan",
+            "job": "A print, a wash or a dishwasher run"
+          }
+        },
+        "sensors": {
+          "title": "Sensor page",
+          "data": {
+            "title": "Title",
+            "sensors": "Sensors",
+            "layout": "Layout"
+          },
+          "data_description": {
+            "sensors": "Up to four, shown in the order you pick them.",
+            "layout": "Automatic follows the number of sensors."
+          },
+          "sections": {
+            "when": {
+              "name": "When and how long",
+              "data": {
+                "dwell": "Seconds on screen",
+                "show_entity": "Only show when this entity"
+              },
+              "data_description": {
+                "dwell": "Leave empty to use the time set for all pages.",
+                "show_entity": "The page is hidden unless this entity is in a state you choose in the next step. Leave empty to always show the page."
+              }
+            }
+          }
+        },
+        "usage": {
+          "title": "Usage page",
+          "data": {
+            "title": "Title"
+          },
+          "sections": {
+            "meter_1": {
+              "name": "Meter 1",
+              "data": {
+                "entity_id": "Percentage",
+                "label": "Name on the panel",
+                "reset_entity": "Resets at",
+                "counts_left": "This entity counts what is left"
+              },
+              "data_description": {
+                "entity_id": "An entity that goes from 0 to 100.",
+                "reset_entity": "Optional. An entity with the time of the next reset, or the time left.",
+                "counts_left": "Turn on if 100 means unused."
+              }
+            },
+            "meter_2": {
+              "name": "Meter 2",
+              "data": {
+                "entity_id": "Percentage",
+                "label": "Name on the panel",
+                "reset_entity": "Resets at",
+                "counts_left": "This entity counts what is left"
+              },
+              "data_description": {
+                "entity_id": "Leave empty if you do not need this meter.",
+                "reset_entity": "Optional. An entity with the time of the next reset, or the time left.",
+                "counts_left": "Turn on if 100 means unused."
+              }
+            },
+            "meter_3": {
+              "name": "Meter 3",
+              "data": {
+                "entity_id": "Percentage",
+                "label": "Name on the panel",
+                "reset_entity": "Resets at",
+                "counts_left": "This entity counts what is left"
+              },
+              "data_description": {
+                "entity_id": "Leave empty if you do not need this meter.",
+                "reset_entity": "Optional. An entity with the time of the next reset, or the time left.",
+                "counts_left": "Turn on if 100 means unused."
+              }
+            },
+            "meter_4": {
+              "name": "Meter 4",
+              "data": {
+                "entity_id": "Percentage",
+                "label": "Name on the panel",
+                "reset_entity": "Resets at",
+                "counts_left": "This entity counts what is left"
+              },
+              "data_description": {
+                "entity_id": "Leave empty if you do not need this meter.",
+                "reset_entity": "Optional. An entity with the time of the next reset, or the time left.",
+                "counts_left": "Turn on if 100 means unused."
+              }
+            },
+            "when": {
+              "name": "When and how long",
+              "data": {
+                "dwell": "Seconds on screen",
+                "show_entity": "Only show when this entity"
+              },
+              "data_description": {
+                "dwell": "Leave empty to use the time set for all pages.",
+                "show_entity": "The page is hidden unless this entity is in a state you choose in the next step. Leave empty to always show the page."
+              }
+            }
+          }
+        },
+        "job": {
+          "title": "Job page",
+          "description": "The page appears while the job runs. Fill in what you have; one entity is enough.",
+          "data": {
+            "title": "Title",
+            "state_entity": "State",
+            "progress_entity": "Progress",
+            "remaining_entity": "Time left",
+            "finish_entity": "Finishes at"
+          },
+          "data_description": {
+            "state_entity": "Says whether the job runs. You choose which states count in the next step.",
+            "progress_entity": "A percentage.",
+            "remaining_entity": "A duration, or a timer.",
+            "finish_entity": "A time. Used before the time left."
+          },
+          "sections": {
+            "extra": {
+              "name": "Details",
+              "data": {
+                "icon": "Icon",
+                "detail_entity": "Extra line",
+                "done_minutes": "Show done for",
+                "sensors": "Sensors on this page"
+              },
+              "data_description": {
+                "detail_entity": "For example, the name of the print or the current layer.",
+                "sensors": "Up to two of your sensors. They are then only shown with the job."
+              }
+            },
+            "when": {
+              "name": "When and how long",
+              "data": {
+                "dwell": "Seconds on screen",
+                "show_entity": "Only show when this entity"
+              },
+              "data_description": {
+                "dwell": "Leave empty to use the time set for all pages.",
+                "show_entity": "The page is hidden unless this entity is in a state you choose in the next step. Leave empty to always show the page."
+              }
+            }
+          }
+        },
+        "states": {
+          "title": "Which states count",
+          "description": "Choose at least one state for each entity.",
+          "data": {
+            "active_states": "The job runs while {job} is",
+            "show_states": "Show the page while {condition} is"
+          }
+        }
+      },
+      "error": {
+        "pick_sensor": "Pick at least one sensor.",
+        "too_many_sensors": "A page holds up to four sensors.",
+        "too_many_job_sensors": "A job page holds up to two sensors.",
+        "job_needs_entity": "Pick at least one of state, progress, time left or finish time.",
+        "pick_state": "Pick at least one state."
+      },
+      "abort": {
+        "no_sensors": "Add a sensor first, then put it on a page."
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "connectivity": {
+        "name": "Connection"
+      }
+    },
+    "button": {
+      "next_page": {
+        "name": "Next page"
+      }
+    },
+    "image": {
+      "picture": {
+        "name": "Picture"
+      }
+    },
+    "light": {
+      "screen": {
+        "name": "Screen"
+      }
+    }
+  },
+  "exceptions": {
+    "panel_unreachable": {
+      "message": "The panel did not answer: {error}"
+    },
+    "no_panel": {
+      "message": "No panel with this integration is running."
+    },
+    "unknown_page": {
+      "message": "There is no page called {page}. Pages: {pages}"
+    },
+    "empty_page": {
+      "message": "The page {page} has nothing to show right now."
+    }
+  },
+  "issues": {
+    "missing_entity": {
+      "title": "{panel} uses an entity that does not exist",
+      "description": "{title} on {panel} uses `{entity_id}`, which Home Assistant does not know.\n\nOpen the integration, choose {title} and pick another entity, or delete it there. This message goes away by itself when the entity is back."
+    }
+  },
+  "services": {
+    "show_message": {
+      "name": "Show message",
+      "description": "Shows a message for a while, then returns to the pages.",
+      "fields": {
+        "title": {
+          "name": "Title",
+          "description": "The large line."
+        },
+        "text": {
+          "name": "Text",
+          "description": "Smaller text under the title."
+        },
+        "icon": {
+          "name": "Icon",
+          "description": "The picture beside the title."
+        },
+        "severity": {
+          "name": "Severity",
+          "description": "Sets the colour."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "How long it stays, in seconds."
+        },
+        "config_entry_id": {
+          "name": "Panel",
+          "description": "Leave empty for all panels."
+        }
+      }
+    },
+    "next_page": {
+      "name": "Next page",
+      "description": "Turns the page, or closes a message.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Panel",
+          "description": "Leave empty for all panels."
+        }
+      }
+    },
+    "show_page": {
+      "name": "Show page",
+      "description": "Shows one page now, even if it is hidden.",
+      "fields": {
+        "page": {
+          "name": "Page",
+          "description": "The title of the page. Claude, Codex and Sensors 1 are the names of the automatic pages."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "How long it stays, in seconds. Leave empty for its normal time."
+        },
+        "config_entry_id": {
+          "name": "Panel",
+          "description": "Leave empty for all panels."
+        }
+      }
+    }
+  },
+  "selector": {
+    "direction": {
+      "options": {
+        "high": "High values",
+        "low": "Low values"
+      }
+    },
+    "widget": {
+      "options": {
+        "auto": "Automatic",
+        "bar": "Bar",
+        "number": "Big number",
+        "sparkline": "Number with trend line",
+        "gauge": "Gauge",
+        "status": "Status",
+        "countdown": "Countdown"
+      }
+    },
+    "layout": {
+      "options": {
+        "auto": "Automatic",
+        "hero": "One large, the rest small",
+        "rows": "Rows",
+        "grid": "Grid"
+      }
+    },
+    "theme": {
+      "options": {
+        "dark": "Dark",
+        "cyberpunk": "Cyberpunk",
+        "monokai": "Monokai",
+        "ember": "Ember",
+        "ice": "Ice"
+      }
+    },
+    "color": {
+      "options": {
+        "auto": "Automatic",
+        "white": "White",
+        "orange": "Orange",
+        "green": "Green",
+        "amber": "Amber",
+        "red": "Red",
+        "blue": "Blue",
+        "cyan": "Cyan",
+        "magenta": "Magenta",
+        "purple": "Purple"
+      }
+    },
+    "icon": {
+      "options": {
+        "none": "None",
+        "bolt": "Bolt",
+        "cal": "Calendar",
+        "star": "Star",
+        "dot": "Dot",
+        "square": "Square",
+        "thermometer": "Thermometer",
+        "drop": "Water drop",
+        "fan": "Fan",
+        "server": "Server",
+        "disk": "Hard disk",
+        "laptop": "Laptop",
+        "chip": "Processor",
+        "house": "House",
+        "plug": "Plug",
+        "sun": "Sun",
+        "cloud": "Cloud",
+        "rain": "Rain",
+        "snow": "Snow",
+        "wind": "Wind",
+        "window": "Window",
+        "door": "Door",
+        "door_open": "Door open",
+        "vent": "Vent",
+        "vent_open": "Vent open",
+        "printer": "Printer",
+        "washer": "Washer",
+        "dish": "Dishwasher",
+        "oven": "Oven",
+        "fridge": "Fridge",
+        "tv": "TV",
+        "lamp": "Light",
+        "battery": "Battery",
+        "wifi": "Wi-Fi",
+        "lock": "Lock",
+        "unlock": "Unlock",
+        "bell": "Bell",
+        "check": "Check",
+        "cross": "Cross",
+        "alert": "Alert",
+        "clock": "Clock",
+        "timer": "Timer",
+        "leaf": "Leaf",
+        "coin": "Coin",
+        "person": "Person",
+        "car": "Car",
+        "bin": "Rubbish bin",
+        "air": "Air",
+        "download": "Download",
+        "prompt": "Prompt",
+        "gauge": "Gauge",
+        "chart": "Chart",
+        "flag": "Flag",
+        "pause": "Pause",
+        "layers": "Layers",
+        "shield": "Shield",
+        "info": "Info"
+      }
+    },
+    "severity": {
+      "options": {
+        "info": "Information",
+        "warning": "Warning",
+        "critical": "Critical"
       }
     }
   }

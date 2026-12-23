@@ -1,0 +1,550 @@
+"""Decides which pages are worth showing. Draws nothing and sends nothing."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, replace
+from enum import IntEnum
+from typing import Any
+
+from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
+
+from .const import (
+    CONF_ALERT_PRIORITY,
+    CONF_ALERT_SECONDS,
+    CONF_BARS_PER_PAGE,
+    CONF_CLAUDE_ENABLED,
+    CONF_CLOUD_WHEN_IDLE,
+    CONF_CODEX_ENABLED,
+    CONF_COMBINE_USAGE,
+    CONF_DANCE,
+    CONF_DWELL,
+    CONF_FLASH_THRESHOLD,
+    CONF_HIGHLIGHTS,
+    CONF_INVERT,
+    CONF_KIND,
+    CONF_LAYOUT,
+    CONF_METERS,
+    CONF_PAGE_SECONDS,
+    CONF_SENSORS,
+    CONF_SHOW_CLOCK,
+    CONF_SHOW_ENTITY,
+    CONF_SHOW_STATES,
+    CONF_THEME,
+    DEFAULT_OPTIONS,
+    KIND_JOB,
+    KIND_USAGE,
+    MAX_PER_PAGE,
+    SUBENTRY_PAGE,
+    SUBENTRY_SENSOR,
+)
+from .history import HistoryCache
+from .jobs import JobSource
+from .models import PixooConfigEntry, Scene, Slot
+from .pixelkit.model import (
+    JobPage,
+    Layout,
+    MessagePage,
+    Page,
+    SensorPage,
+    Severity,
+    Style,
+    UsagePage,
+)
+from .sources import Memory, SensorConfig, SensorSource, usable
+from .usage import (
+    CLAUDE_DOMAIN,
+    CODEX_DOMAIN,
+    AccountConfig,
+    UsageSource,
+    account_from_config,
+    combined,
+    find_accounts,
+    has_data,
+)
+
+UNSEEN_LIMIT = 120.0
+"""How long a message waits for a panel that is off or offline."""
+
+
+@dataclass(slots=True)
+class PageSource:
+    """One page of the rotation: how to build it and when it counts."""
+
+    key: str
+    name: str
+    dwell: float
+    build: Callable[[float], Page | None]
+    show_entity: str | None = None
+    show_states: frozenset[str] = frozenset()
+    sensors: tuple[SensorSource, ...] = ()
+
+
+class Rank(IntEnum):
+    """What goes first when several things want the panel."""
+
+    HIGHLIGHT = 0
+    REQUEST = 1
+    MESSAGE = 2
+    ALERT = 3
+
+
+@dataclass(slots=True)
+class Front:
+    """Something that is shown before the rotation, for a limited time."""
+
+    rank: Rank
+    key: str
+    event: str
+    seconds: float
+    created: float
+    build: Callable[[float], Page | None]
+    needed: Callable[[float], bool] = lambda _now: True
+    expires: bool = True
+    """Drop it when nobody could see it in time."""
+    until: float | None = None
+
+    def is_over(self, now: float) -> bool:
+        """Return True when it had its time or is not needed any more."""
+        if not self.needed(now):
+            return True
+        if self.until is not None:
+            return now >= self.until
+        return self.expires and now >= self.created + UNSEEN_LIMIT
+
+
+class Director:
+    """Turns the configuration and the current states into scenes."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry: PixooConfigEntry,
+        memory: Memory,
+        now: Callable[[], float],
+        wake: Callable[[], None],
+    ) -> None:
+        """Read the configuration once. A change reloads the entry."""
+        self._hass = hass
+        self._now = now
+        options: dict[str, Any] = {**DEFAULT_OPTIONS, **entry.options}
+        self.options = options
+        self._page_seconds = max(2.0, float(options[CONF_PAGE_SECONDS]))
+        self._history = HistoryCache(hass, entry, wake)
+        self._announced: set[str] = memory.keep("announced", None, set)
+        self._fronts: list[Front] = []
+        self._events = 0
+
+        self._sensors = {
+            subentry.subentry_id: SensorSource(
+                hass, SensorConfig.from_subentry(subentry), memory
+            )
+            for subentry in entry.subentries.values()
+            if subentry.subentry_type == SUBENTRY_SENSOR
+        }
+        self.accounts: tuple[AccountConfig, ...] = automatic_accounts(hass, options)
+        self._usage: dict[str, UsageSource] = {}
+        self._jobs: dict[str, JobSource] = {}
+        self._pages: list[PageSource] = []
+
+        for account in self.accounts:
+            self._add_usage_page(account, memory, self._page_seconds)
+        placed: set[str] = set()
+        for subentry in entry.subentries.values():
+            if subentry.subentry_type == SUBENTRY_PAGE:
+                placed |= self._add_user_page(
+                    subentry.subentry_id, subentry.title, subentry.data, memory
+                )
+        self._add_automatic_pages(
+            [sensor for key, sensor in self._sensors.items() if key not in placed]
+        )
+
+        self.entity_ids: frozenset[str] = frozenset(
+            {sensor.config.entity_id for sensor in self._sensors.values()}
+            | {
+                entity_id
+                for usage in self._usage.values()
+                for entity_id in usage.config.entity_ids()
+            }
+            | {
+                entity_id
+                for job in self._jobs.values()
+                for entity_id in job.entity_ids()
+            }
+            | {page.show_entity for page in self._pages if page.show_entity}
+        )
+
+    # Building the list of pages
+
+    def _add_usage_page(
+        self, account: AccountConfig, memory: Memory, dwell: float
+    ) -> PageSource:
+        source = UsageSource(
+            self._hass, account, memory, float(self.options[CONF_FLASH_THRESHOLD])
+        )
+        self._usage[account.key] = source
+
+        def build(_now: float) -> Page | None:
+            meters = source.meters()
+            if not meters:
+                return None
+            return UsagePage(title=account.title, meters=meters, brand=account.brand)
+
+        page = PageSource(account.key, account.title, dwell, build)
+        self._pages.append(page)
+        return page
+
+    def _add_user_page(
+        self, key: str, title: str, data: Mapping[str, Any], memory: Memory
+    ) -> set[str]:
+        """Add a page made by the user. Return the sensors it holds."""
+        dwell = max(2.0, float(data.get(CONF_DWELL) or self._page_seconds))
+        kind = data.get(CONF_KIND)
+        sensors = tuple(
+            self._sensors[sensor_id]
+            for sensor_id in data.get(CONF_SENSORS) or ()
+            if sensor_id in self._sensors
+        )[:MAX_PER_PAGE]
+        if kind == KIND_USAGE:
+            page = self._add_usage_page(
+                account_from_config(key, title, data.get(CONF_METERS) or ()),
+                memory,
+                dwell,
+            )
+        elif kind == KIND_JOB:
+            job = JobSource(self._hass, key, title, data, memory)
+            self._jobs[key] = job
+            page = PageSource(
+                key,
+                title,
+                dwell,
+                lambda now: job.page(now, self._readings(sensors, now)),
+                sensors=sensors,
+            )
+            self._pages.append(page)
+        else:
+            if not sensors:
+                return set()
+            try:
+                layout = Layout(data.get(CONF_LAYOUT, Layout.AUTO))
+            except ValueError:
+                layout = Layout.AUTO
+            page = self._add_sensor_page(key, title, dwell, sensors, layout)
+        page.show_entity = data.get(CONF_SHOW_ENTITY) or None
+        page.show_states = frozenset(
+            str(state).casefold() for state in data.get(CONF_SHOW_STATES) or ()
+        )
+        return {sensor.config.key for sensor in page.sensors}
+
+    def _add_sensor_page(
+        self,
+        key: str,
+        title: str,
+        dwell: float,
+        sensors: tuple[SensorSource, ...],
+        layout: Layout,
+    ) -> PageSource:
+        page = PageSource(
+            key,
+            title,
+            dwell,
+            lambda now: SensorPage(title, self._readings(sensors, now), layout),
+            sensors=sensors,
+        )
+        self._pages.append(page)
+        return page
+
+    def _add_automatic_pages(self, sensors: list[SensorSource]) -> None:
+        """Give every sensor without a page a place, as version 1 did."""
+        size = max(1, min(MAX_PER_PAGE, int(self.options[CONF_BARS_PER_PAGE])))
+        for number, start in enumerate(range(0, len(sensors), size), 1):
+            page = self._add_sensor_page(
+                f"auto:{number}",
+                "",
+                self._page_seconds,
+                tuple(sensors[start : start + size]),
+                Layout.AUTO,
+            )
+            page.name = f"Sensors {number}"
+
+    def _readings(self, sensors: Iterable[SensorSource], now: float) -> tuple[Any, ...]:
+        return tuple(
+            sensor.reading(
+                now,
+                self._history.get(
+                    sensor.config.entity_id, sensor.config.history_hours, now
+                )
+                if sensor.wants_history
+                else (),
+            )
+            for sensor in sensors
+        )
+
+    # Following the states
+
+    def observe(self) -> None:
+        """Take note of all current states: alerts, milestones, finished jobs."""
+        now = self._now()
+        for sensor in self._sensors.values():
+            sensor.observe(now)
+            self._check_alert(sensor, now)
+        for job in self._jobs.values():
+            job.observe(now)
+        for key, usage in self._usage.items():
+            if usage.observe() and self.options[CONF_HIGHLIGHTS]:
+                self._highlight(key, now)
+
+    def _check_alert(self, sensor: SensorSource, now: float) -> None:
+        """Bring the page of a sensor forward, once per alert."""
+        critical = sensor.is_critical(now)
+        key = sensor.config.key
+        if critical is False:
+            self._announced.discard(key)
+        if not critical or key in self._announced:
+            return
+        self._announced.add(key)
+        if not self.options[CONF_ALERT_PRIORITY]:
+            return
+        page = next((page for page in self._pages if sensor in page.sensors), None)
+
+        def build(now: float) -> Page | None:
+            shown = page.build(now) if page else None
+            if isinstance(shown, SensorPage):
+                return replace(shown, highlight=True)
+            if isinstance(shown, JobPage) and shown.readings:
+                return shown
+            return SensorPage("", self._readings((sensor,), now), highlight=True)
+
+        self._add_front(
+            Rank.ALERT,
+            page.key if page else f"alert:{key}",
+            float(self.options[CONF_ALERT_SECONDS]),
+            build,
+            needed=lambda now: sensor.is_critical(now) is not False,
+            expires=False,
+        )
+
+    def _highlight(self, key: str, now: float) -> None:
+        page = next(page for page in self._pages if page.key == key)
+
+        def build(now: float) -> Page | None:
+            shown = page.build(now)
+            return (
+                replace(shown, highlight=True)
+                if isinstance(shown, UsagePage)
+                else shown
+            )
+
+        self._add_front(Rank.HIGHLIGHT, key, page.dwell, build)
+
+    def _add_front(
+        self,
+        rank: Rank,
+        key: str,
+        seconds: float,
+        build: Callable[[float], Page | None],
+        **more: Any,
+    ) -> None:
+        self._events += 1
+        self._fronts.append(
+            Front(
+                rank=rank,
+                key=key,
+                event=f"{rank.name.lower()}:{self._events}",
+                seconds=seconds,
+                created=self._now(),
+                build=build,
+                **more,
+            )
+        )
+
+    def describe(self) -> list[dict[str, Any]]:
+        """Return the pages for diagnostics."""
+        now = self._now()
+        result = []
+        for page in self._pages:
+            content = page.build(now)
+            result.append(
+                {
+                    "key": page.key,
+                    "kind": type(content).__name__ if content else None,
+                    "condition_met": self._condition_met(page),
+                    "worth_showing": content is not None
+                    and self._is_worth(page, content),
+                    "severity": int(_worst(content)) if content else None,
+                    "dwell": page.dwell,
+                }
+            )
+        return result
+
+    # Requests
+
+    @property
+    def page_names(self) -> list[str]:
+        """Return the names `show_page` understands."""
+        return [page.name for page in self._pages]
+
+    def show_message(self, page: MessagePage, seconds: float) -> None:
+        """Show a message. A newer message replaces an older one."""
+        self._fronts = [f for f in self._fronts if f.rank is not Rank.MESSAGE]
+        self._add_front(
+            Rank.MESSAGE, f"message:{self._events + 1}", seconds, lambda _now: page
+        )
+
+    def show_page(self, name: str, seconds: float | None) -> bool:
+        """Show a page now, also when it is hidden. False if it has no content."""
+        wanted = name.strip().casefold()
+        page = next(
+            page
+            for page in self._pages
+            if wanted in (page.name.casefold(), page.key.casefold())
+        )
+        if page.build(self._now()) is None:
+            return False
+        self._fronts = [f for f in self._fronts if f.rank is not Rank.REQUEST]
+        self._add_front(Rank.REQUEST, page.key, seconds or page.dwell, page.build)
+        return True
+
+    def has_page(self, name: str) -> bool:
+        """Return True if a page has this name."""
+        wanted = name.strip().casefold()
+        return any(
+            wanted in (page.name.casefold(), page.key.casefold())
+            for page in self._pages
+        )
+
+    # Scene source for the controller
+
+    def scene(self, now: float) -> Scene:
+        """Return what is worth showing."""
+        self.observe()
+        built = [
+            (page, content)
+            for page in self._pages
+            if self._condition_met(page) and (content := page.build(now)) is not None
+        ]
+        worth = [
+            (page, content) for page, content in built if self._is_worth(page, content)
+        ]
+        if not worth and not self.options[CONF_CLOUD_WHEN_IDLE]:
+            worth = built
+        slots = tuple(
+            self._slot(page.key, content, page.dwell, index, len(worth))
+            for index, (page, content) in enumerate(worth)
+        )
+        front = self._front_slot(now, slots)
+        return Scene(slots, front, self._next_change(now, bool(slots or front)))
+
+    def front_shown(self, key: str, now: float) -> None:
+        """Start the time of the front page."""
+        front = self._current_front(now)
+        if front is not None and front.key == key and front.until is None:
+            front.until = now + front.seconds
+
+    def dismiss_front(self) -> None:
+        """Drop the front page."""
+        front = self._current_front(self._now())
+        if front is not None:
+            self._fronts.remove(front)
+
+    def _current_front(self, now: float) -> Front | None:
+        self._fronts = [front for front in self._fronts if not front.is_over(now)]
+        return max(self._fronts, key=lambda front: front.rank, default=None)
+
+    def _front_slot(self, now: float, slots: tuple[Slot, ...]) -> Slot | None:
+        while (front := self._current_front(now)) is not None:
+            content = front.build(now)
+            if content is None:
+                self._fronts.remove(front)
+                continue
+            index = next(
+                (index for index, slot in enumerate(slots) if slot.key == front.key), 0
+            )
+            return self._slot(
+                front.key, content, front.seconds, index, len(slots), front.event
+            )
+        return None
+
+    def _slot(
+        self,
+        key: str,
+        content: Page,
+        dwell: float,
+        index: int,
+        count: int,
+        event: str = "",
+    ) -> Slot:
+        options = self.options
+        clock = ""
+        if options[CONF_SHOW_CLOCK]:
+            local = dt_util.now()
+            clock = f"{local.hour}:{local.minute:02d}"
+        return Slot(
+            key=key,
+            page=content,
+            style=Style(
+                theme=str(options[CONF_THEME]),
+                show_remaining=bool(options[CONF_INVERT]),
+                clock=clock,
+                animate=bool(event) or bool(options[CONF_DANCE]),
+                page_index=index,
+                page_count=max(1, count),
+            ),
+            dwell=dwell,
+            event=event,
+            urgency=int(_worst(content)),
+        )
+
+    def _condition_met(self, page: PageSource) -> bool:
+        if page.show_entity is None:
+            return True
+        state = usable(self._hass.states.get(page.show_entity))
+        return state is not None and state.state.casefold() in page.show_states
+
+    def _is_worth(self, page: PageSource, content: Page) -> bool:
+        if isinstance(content, UsagePage):
+            if self.options[CONF_CLOUD_WHEN_IDLE]:
+                return self._usage[page.key].in_use()
+            return has_data(content.meters)
+        if isinstance(content, SensorPage):
+            return any(reading.available for reading in content.readings)
+        return True
+
+    def _next_change(self, now: float, showing: bool) -> float | None:
+        """Return when the scene changes without a new state."""
+        times: list[float | None] = [
+            sensor.judge.next_change(now) for sensor in self._sensors.values()
+        ]
+        times += [job.next_change(now) for job in self._jobs.values()]
+        times += [front.until for front in self._fronts]
+        if showing:
+            # Clocks and countdowns are drawn in whole minutes.
+            wall = dt_util.utcnow()
+            times.append(now + 60 - wall.second - wall.microsecond / 1e6 + 0.05)
+        return min((time for time in times if time is not None), default=None)
+
+
+def automatic_accounts(
+    hass: HomeAssistant, options: Mapping[str, Any]
+) -> tuple[AccountConfig, ...]:
+    """Return the usage accounts to show without any setup."""
+    accounts: tuple[AccountConfig, ...] = ()
+    if options.get(CONF_CLAUDE_ENABLED, True):
+        accounts += find_accounts(hass, CLAUDE_DOMAIN)
+    if options.get(CONF_CODEX_ENABLED, True):
+        accounts += find_accounts(hass, CODEX_DOMAIN)
+    return combined(accounts) if options.get(CONF_COMBINE_USAGE) else accounts
+
+
+def _worst(content: Page) -> Severity:
+    if isinstance(content, UsagePage):
+        return max((meter.severity for meter in content.meters), default=Severity.OK)
+    if isinstance(content, SensorPage):
+        return max((item.severity for item in content.readings), default=Severity.OK)
+    if isinstance(content, JobPage):
+        return max(
+            (content.severity, *(item.severity for item in content.readings)),
+            default=Severity.OK,
+        )
+    return content.severity

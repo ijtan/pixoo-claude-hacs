@@ -1,0 +1,206 @@
+"""Keeps the display in step with entities that change, move or disappear."""
+
+from __future__ import annotations
+
+from collections.abc import Container
+import logging
+from typing import Any
+
+from homeassistant.config_entries import ConfigSubentry
+from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er, issue_registry as ir
+from homeassistant.helpers.debounce import Debouncer
+from homeassistant.helpers.event import (
+    EventStateChangedData,
+    async_call_later,
+    async_track_entity_registry_updated_event,
+    async_track_state_change_event,
+)
+from homeassistant.helpers.start import async_at_started
+
+from .const import CONF_ENTITY_ID, CONF_METERS, DOMAIN
+from .controller import Controller
+from .director import Director, automatic_accounts
+from .models import PixooConfigEntry
+from .usage import CLAUDE_DOMAIN, CODEX_DOMAIN
+
+_LOGGER = logging.getLogger(__name__)
+
+MISSING_AFTER = 120
+"""Seconds an entity may be absent before it is reported."""
+
+
+def configured_entities(subentry: ConfigSubentry) -> set[str]:
+    """Return the entities a subentry refers to."""
+    data = subentry.data
+    found = {
+        value
+        for key, value in data.items()
+        if key == CONF_ENTITY_ID or key.endswith("_entity")
+    }
+    for meter in data.get(CONF_METERS) or ():
+        found |= {
+            value
+            for key, value in meter.items()
+            if key == CONF_ENTITY_ID or key.endswith("_entity")
+        }
+    return {value for value in found if isinstance(value, str) and value}
+
+
+def renamed(data: Any, old: str, new: str) -> Any:
+    """Return subentry data with one entity id replaced."""
+    if isinstance(data, dict):
+        return {
+            key: new
+            if value == old and (key == CONF_ENTITY_ID or key.endswith("_entity"))
+            else renamed(value, old, new)
+            for key, value in data.items()
+        }
+    if isinstance(data, list | tuple):
+        return [renamed(item, old, new) for item in data]
+    return data
+
+
+@callback
+def async_watch(
+    hass: HomeAssistant,
+    entry: PixooConfigEntry,
+    director: Director,
+    controller: Controller,
+) -> None:
+    """Follow every entity the entry uses until it is unloaded."""
+    checker = _MissingEntities(hass, entry)
+
+    @callback
+    def state_changed(event: Event[EventStateChangedData]) -> None:
+        director.observe()
+        controller.wake()
+        if event.data["old_state"] is None or event.data["new_state"] is None:
+            checker.async_check_soon()
+
+    if director.entity_ids:
+        entry.async_on_unload(
+            async_track_state_change_event(hass, director.entity_ids, state_changed)
+        )
+
+    @callback
+    def entity_renamed(event: Event[er.EventEntityRegistryUpdatedData]) -> None:
+        data = event.data
+        if data["action"] != "update" or "entity_id" not in data["changes"]:
+            return
+        old, new = data["changes"]["entity_id"], data["entity_id"]
+        for subentry in list(entry.subentries.values()):
+            if old in configured_entities(subentry):
+                hass.config_entries.async_update_subentry(
+                    entry, subentry, data=renamed(dict(subentry.data), old, new)
+                )
+
+    if configured := {
+        entity_id
+        for subentry in entry.subentries.values()
+        for entity_id in configured_entities(subentry)
+    }:
+        entry.async_on_unload(
+            async_track_entity_registry_updated_event(hass, configured, entity_renamed)
+        )
+
+    async def accounts_changed() -> None:
+        if automatic_accounts(hass, director.options) != director.accounts:
+            hass.config_entries.async_schedule_reload(entry.entry_id)
+
+    debouncer = Debouncer(
+        hass, _LOGGER, cooldown=5, immediate=False, function=accounts_changed
+    )
+    entry.async_on_unload(debouncer.async_shutdown)
+
+    @callback
+    def registry_updated(event: Event[er.EventEntityRegistryUpdatedData]) -> None:
+        entity = er.async_get(hass).async_get(event.data["entity_id"])
+        if (entity is None and event.data["entity_id"] in director.entity_ids) or (
+            entity is not None and entity.platform in (CLAUDE_DOMAIN, CODEX_DOMAIN)
+        ):
+            debouncer.async_schedule_call()
+
+    entry.async_on_unload(
+        hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, registry_updated)
+    )
+    entry.async_on_unload(async_at_started(hass, checker.async_started))
+
+
+@callback
+def async_forget_issues(
+    hass: HomeAssistant, entry_id: str, keep: Container[str] = ()
+) -> None:
+    """Delete the repair issues of an entry, except the ones to keep."""
+    prefix = f"missing_{entry_id}_"
+    for domain, issue_id in list(ir.async_get(hass).issues):
+        if domain == DOMAIN and issue_id.startswith(prefix) and issue_id not in keep:
+            ir.async_delete_issue(hass, DOMAIN, issue_id)
+
+
+class _MissingEntities:
+    """Raises a repair issue for every configured entity that does not exist."""
+
+    def __init__(self, hass: HomeAssistant, entry: PixooConfigEntry) -> None:
+        self._hass = hass
+        self._entry = entry
+        self._timer: Any = None
+        self._started = False
+        entry.async_on_unload(self._async_cancel)
+
+    @callback
+    def _async_cancel(self) -> None:
+        if self._timer is not None:
+            self._timer()
+            self._timer = None
+
+    @callback
+    def async_started(self, _hass: HomeAssistant) -> None:
+        """Home Assistant runs, so late entities may be expected from now on."""
+        self._started = True
+        self._async_clear_found()
+        self.async_check_soon()
+
+    @callback
+    def async_check_soon(self) -> None:
+        """Clear what is solved now, and look for missing entities later."""
+        if not self._started:
+            return
+        self._async_clear_found()
+        if self._timer is None:
+            self._timer = async_call_later(self._hass, MISSING_AFTER, self._async_check)
+
+    def _missing(self) -> dict[str, tuple[str, str]]:
+        """Return issue id -> (entity id, title) for every missing entity."""
+        return {
+            f"missing_{self._entry.entry_id}_{subentry.subentry_id}_{entity_id}": (
+                entity_id,
+                subentry.title,
+            )
+            for subentry in self._entry.subentries.values()
+            for entity_id in configured_entities(subentry)
+            if self._hass.states.get(entity_id) is None
+        }
+
+    @callback
+    def _async_clear_found(self) -> None:
+        async_forget_issues(self._hass, self._entry.entry_id, keep=self._missing())
+
+    @callback
+    def _async_check(self, _now: Any) -> None:
+        self._timer = None
+        self._async_clear_found()
+        for issue_id, (entity_id, title) in self._missing().items():
+            ir.async_create_issue(
+                self._hass,
+                DOMAIN,
+                issue_id,
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key="missing_entity",
+                translation_placeholders={
+                    "entity_id": entity_id,
+                    "title": title,
+                    "panel": self._entry.title,
+                },
+            )

@@ -1,50 +1,112 @@
 """Constants for the Pixoo Claude integration."""
 
-DOMAIN = "pixoo_claude"
+from __future__ import annotations
 
-# Monitored sensors are stored as config-entry subentries of this type.
-SUBENTRY_TYPE_MONITOR = "monitored_sensor"
+from typing import Final
 
-CONF_IP_ADDRESS = "ip_address"
-CONF_NAME = "name"
+DOMAIN: Final = "pixoo_claude"
 
-# Options keys
-CONF_CLAUDE_ENABLED = "claude_enabled"
-CONF_BRIGHTNESS = "brightness"
-CONF_SHOW_CLOCK = "show_clock"
-CONF_CLOUD_WHEN_IDLE = "cloud_when_idle"
-CONF_INVERT = "invert"  # show remaining (100-usage) instead of usage
-CONF_FLASH_THRESHOLD = "flash_threshold"  # blink a bar at/above this % (0=off via 101)
-CONF_DANCE = "dance"  # animate the Claude critter (idle/normal state only)
-CONF_PAGE_SECONDS = "page_seconds"  # how long each rotating page is shown
-CONF_ALERT_PRIORITY = "alert_priority"  # breached sensors take over the screen
-CONF_BARS_PER_PAGE = "bars_per_page"  # how many sensor bars share one page (1-4)
+SUBENTRY_SENSOR: Final = "monitored_sensor"
+SUBENTRY_PAGE: Final = "page"
 
-# ── hass-claude-usage integration (https://github.com/trickv/hass-claude-usage) ──
-# Reused verbatim from the mini_screen_esp32 integration so the Pixoo reads the
-# exact same sensors.
-CLAUDE_DOMAIN = "hass_claude_usage"
+# Entry data
+CONF_NAME: Final = "name"
+CONF_IP_ADDRESS: Final = "ip_address"
 
-# Sensor "keys" (suffix of the integration's unique_id: "{entry_id}_{key}")
-CLAUDE_KEYS = {
-    "session_usage_percent",
-    "session_reset_time",
-    "week_usage_percent",
-    "week_reset_time",
-    "extra_usage_enabled",
-    "extra_usage_percent",
-    "extra_usage_credits",
-    "extra_usage_limit",
+# Entry options, version 1.1
+CONF_CLAUDE_ENABLED: Final = "claude_enabled"
+CONF_CLOUD_WHEN_IDLE: Final = "cloud_when_idle"
+CONF_INVERT: Final = "invert"
+CONF_FLASH_THRESHOLD: Final = "flash_threshold"
+CONF_DANCE: Final = "dance"
+CONF_PAGE_SECONDS: Final = "page_seconds"
+CONF_ALERT_PRIORITY: Final = "alert_priority"
+CONF_BARS_PER_PAGE: Final = "bars_per_page"
+CONF_SHOW_CLOCK: Final = "show_clock"
+CONF_BRIGHTNESS: Final = "brightness"
+# Entry options, version 1.2
+CONF_CODEX_ENABLED: Final = "codex_enabled"
+CONF_ALERT_SECONDS: Final = "alert_seconds"
+CONF_HIGHLIGHTS: Final = "highlights"
+CONF_THEME: Final = "theme"
+CONF_COMBINE_USAGE: Final = "combine_usage"
+
+DEFAULT_OPTIONS: Final[dict[str, object]] = {
+    CONF_CLAUDE_ENABLED: True,
+    CONF_CODEX_ENABLED: True,
+    CONF_COMBINE_USAGE: False,
+    CONF_CLOUD_WHEN_IDLE: False,
+    CONF_INVERT: False,
+    CONF_FLASH_THRESHOLD: 95,
+    CONF_DANCE: False,
+    CONF_PAGE_SECONDS: 8,
+    CONF_ALERT_PRIORITY: True,
+    CONF_ALERT_SECONDS: 60,
+    CONF_HIGHLIGHTS: True,
+    CONF_BARS_PER_PAGE: 2,
+    CONF_SHOW_CLOCK: True,
+    CONF_THEME: "dark",
 }
 
-# Pixoo is a network framebuffer — it can't tick a countdown itself, so HA renders
-# the whole frame and pushes it. To avoid hammering a ~16 KB POST over (often
-# flaky) WiFi, countdowns are rendered at MINUTE resolution and frames are pushed
-# only when the rendered content changes — plus a periodic recovery re-push.
-PUSH_TICK_SECONDS = 15          # how often we re-evaluate (minute boundary, state)
-CLAUDE_REPUSH_HEARTBEAT = 120   # force a re-push at least this often (recovery)
+# Sensor subentry, version 1.1
+CONF_ENTITY_ID: Final = "entity_id"
+CONF_LABEL: Final = "label"
+CONF_MIN: Final = "min_value"
+CONF_MAX: Final = "max_value"
+CONF_VALUE_TYPE: Final = "value_type"
+CONF_UNIT: Final = "unit"
+CONF_THRESHOLD: Final = "threshold"
+CONF_ICON: Final = "icon"
+CONF_COLOR: Final = "color"
+# Sensor subentry, version 1.2
+CONF_WIDGET: Final = "widget"
+CONF_PRECISION: Final = "precision"
+CONF_WARN: Final = "warn"
+CONF_CRITICAL: Final = "critical"
+CONF_DIRECTION: Final = "direction"
+CONF_MARGIN: Final = "margin"
+CONF_HOLD_MINUTES: Final = "hold_minutes"
+CONF_ALERT_STATES: Final = "alert_states"
+CONF_ZERO_IS_OFF: Final = "zero_is_off"
+CONF_HISTORY_HOURS: Final = "history_hours"
 
-# Hysteresis for monitored-sensor alerts: once a sensor trips its threshold it
-# stays "in alert" until it falls this many percentage points below it, so a
-# value hovering around the threshold doesn't flap the display in and out.
-ALERT_RELEASE_MARGIN = 5
+VALUE_TYPE_PERCENTAGE: Final = "percentage"
+VALUE_TYPE_RAW: Final = "raw"
+HIGH_IS_BAD: Final = "high"
+LOW_IS_BAD: Final = "low"
+
+DEFAULT_HISTORY_HOURS: Final = 24
+HISTORY_POINTS: Final = 60
+
+# Page subentry
+CONF_KIND: Final = "kind"
+CONF_TITLE: Final = "title"
+CONF_DWELL: Final = "dwell"
+CONF_SHOW_ENTITY: Final = "show_entity"
+CONF_SHOW_STATES: Final = "show_states"
+CONF_SENSORS: Final = "sensors"
+CONF_LAYOUT: Final = "layout"
+CONF_METERS: Final = "meters"
+CONF_RESET_ENTITY: Final = "reset_entity"
+CONF_COUNTS_LEFT: Final = "counts_left"
+CONF_STATE_ENTITY: Final = "state_entity"
+CONF_ACTIVE_STATES: Final = "active_states"
+CONF_PROGRESS_ENTITY: Final = "progress_entity"
+CONF_REMAINING_ENTITY: Final = "remaining_entity"
+CONF_FINISH_ENTITY: Final = "finish_entity"
+CONF_DETAIL_ENTITY: Final = "detail_entity"
+CONF_DONE_MINUTES: Final = "done_minutes"
+
+KIND_SENSORS: Final = "sensors"
+KIND_USAGE: Final = "usage"
+KIND_JOB: Final = "job"
+
+MAX_PER_PAGE: Final = 4
+DEFAULT_DONE_MINUTES: Final = 10
+
+# Usage pages
+MILESTONES: Final = (50, 75, 90)
+USAGE_WARN: Final = 75
+WEEK_WORTH_SHOWING: Final = 50
+
+CHANNEL_CLOUD: Final = 1

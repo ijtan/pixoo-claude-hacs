@@ -1,0 +1,25 @@
+"""Diagnostics download."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.components.diagnostics import async_redact_data
+from homeassistant.core import HomeAssistant
+
+from .const import CONF_IP_ADDRESS, CONF_NAME
+from .models import PixooConfigEntry
+
+TO_REDACT = {CONF_IP_ADDRESS, CONF_NAME, "title", "unique_id"}
+
+
+async def async_get_config_entry_diagnostics(
+    hass: HomeAssistant, entry: PixooConfigEntry
+) -> dict[str, Any]:
+    """Return what helps to find a fault, without addresses and names."""
+    data = entry.runtime_data
+    return {
+        "entry": async_redact_data(entry.as_dict(), TO_REDACT),
+        "panel": data.controller.describe(),
+        "pages": data.director.describe(),
+    }

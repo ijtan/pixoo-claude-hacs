@@ -1,67 +1,262 @@
-"""Config flow for the Pixoo Claude integration."""
+"""Forms: the panel, its options, sensors and pages."""
+
 from __future__ import annotations
 
-import logging
+from collections.abc import Mapping
 from typing import Any
 
-import voluptuous as vol
+import probatio as vol
 
 from homeassistant.config_entries import (
-    ConfigEntry, ConfigFlow, ConfigFlowResult, ConfigSubentryFlow, OptionsFlow,
+    SOURCE_RECONFIGURE,
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    ConfigSubentryFlow,
+    OptionsFlow,
     SubentryFlowResult,
 )
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.data_entry_flow import section
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
-    EntitySelector, SelectOptionDict, SelectSelector, SelectSelectorConfig,
+    BooleanSelector,
+    EntitySelector,
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+    StateSelector,
+    StateSelectorConfig,
+    TextSelector,
 )
 
-from . import pixoo
+from .client import PixooClient, PixooError
 from .const import (
-    CONF_ALERT_PRIORITY, CONF_BARS_PER_PAGE, CONF_BRIGHTNESS, CONF_CLAUDE_ENABLED,
-    CONF_CLOUD_WHEN_IDLE, CONF_DANCE, CONF_FLASH_THRESHOLD, CONF_INVERT,
-    CONF_IP_ADDRESS, CONF_NAME, CONF_PAGE_SECONDS, CONF_SHOW_CLOCK, DOMAIN,
-    SUBENTRY_TYPE_MONITOR,
+    CONF_ACTIVE_STATES,
+    CONF_ALERT_PRIORITY,
+    CONF_ALERT_SECONDS,
+    CONF_ALERT_STATES,
+    CONF_BARS_PER_PAGE,
+    CONF_CLAUDE_ENABLED,
+    CONF_CLOUD_WHEN_IDLE,
+    CONF_CODEX_ENABLED,
+    CONF_COLOR,
+    CONF_COMBINE_USAGE,
+    CONF_COUNTS_LEFT,
+    CONF_CRITICAL,
+    CONF_DANCE,
+    CONF_DETAIL_ENTITY,
+    CONF_DIRECTION,
+    CONF_DONE_MINUTES,
+    CONF_DWELL,
+    CONF_ENTITY_ID,
+    CONF_FINISH_ENTITY,
+    CONF_FLASH_THRESHOLD,
+    CONF_HIGHLIGHTS,
+    CONF_HISTORY_HOURS,
+    CONF_HOLD_MINUTES,
+    CONF_ICON,
+    CONF_INVERT,
+    CONF_IP_ADDRESS,
+    CONF_KIND,
+    CONF_LABEL,
+    CONF_LAYOUT,
+    CONF_MARGIN,
+    CONF_MAX,
+    CONF_METERS,
+    CONF_MIN,
+    CONF_NAME,
+    CONF_PAGE_SECONDS,
+    CONF_PRECISION,
+    CONF_PROGRESS_ENTITY,
+    CONF_REMAINING_ENTITY,
+    CONF_RESET_ENTITY,
+    CONF_SENSORS,
+    CONF_SHOW_CLOCK,
+    CONF_SHOW_ENTITY,
+    CONF_SHOW_STATES,
+    CONF_STATE_ENTITY,
+    CONF_THEME,
+    CONF_THRESHOLD,
+    CONF_TITLE,
+    CONF_UNIT,
+    CONF_VALUE_TYPE,
+    CONF_WARN,
+    CONF_WIDGET,
+    CONF_ZERO_IS_OFF,
+    DEFAULT_DONE_MINUTES,
+    DEFAULT_HISTORY_HOURS,
+    DEFAULT_OPTIONS,
+    DOMAIN,
+    HIGH_IS_BAD,
+    KIND_JOB,
+    KIND_SENSORS,
+    KIND_USAGE,
+    LOW_IS_BAD,
+    MAX_PER_PAGE,
+    SUBENTRY_PAGE,
+    SUBENTRY_SENSOR,
+    VALUE_TYPE_PERCENTAGE,
+    VALUE_TYPE_RAW,
 )
+from .pixelkit import ACCENT_NAMES, ICON_NAMES, THEME_NAMES
+from .pixelkit.model import Layout, WidgetKind
+from .sources import to_number
 
-_LOGGER = logging.getLogger(__name__)
+DEFAULT_NAME = "Pixoo"
+JOB_SENSORS = 2
 
-DEFAULT_NAME = "Pixoo Claude"
+SECTION_ALERTS = "alerts"
+SECTION_LOOK = "look"
+SECTION_WHEN = "when"
+SECTION_EXTRA = "extra"
+SECTION_METERS = tuple(f"meter_{number}" for number in range(1, MAX_PER_PAGE + 1))
+
+
+# Form fields
+
+
+def _choice(options: list[str], translation_key: str) -> SelectSelector:
+    return SelectSelector(
+        SelectSelectorConfig(
+            options=options,
+            mode=SelectSelectorMode.DROPDOWN,
+            translation_key=translation_key,
+        )
+    )
+
+
+def _number(
+    low: float | None = None,
+    high: float | None = None,
+    unit: str | None = None,
+    step: float | None = 1,
+) -> NumberSelector:
+    config = NumberSelectorConfig(
+        mode=NumberSelectorMode.BOX, step="any" if step is None else step
+    )
+    if low is not None:
+        config["min"] = low
+    if high is not None:
+        config["max"] = high
+    if unit is not None:
+        config["unit_of_measurement"] = unit
+    return NumberSelector(config)
+
+
+ANY_NUMBER = _number(step=None)
+ICON_CHOICE = _choice(["none", *ICON_NAMES], "icon")
+
+
+def _flat(user_input: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the input without its sections. Empty text counts as not given."""
+    result: dict[str, Any] = {}
+    for key, value in user_input.items():
+        if isinstance(value, Mapping):
+            result.update(_flat(value))
+        elif value not in ("", None):
+            result[key] = value.strip() if isinstance(value, str) else value
+    return result
+
+
+def _in_sections(schema: vol.Schema, values: Mapping[str, Any]) -> dict[str, Any]:
+    """Return flat values in the shape of a form with sections."""
+    result: dict[str, Any] = {}
+    for marker, field in schema.schema.items():
+        key = str(marker)
+        if isinstance(field, section):
+            result[key] = _in_sections(field.schema, values)
+        elif key in values:
+            result[key] = values[key]
+    return result
+
+
+def _entity_name(hass: HomeAssistant, entity_id: str) -> str:
+    state = hass.states.get(entity_id)
+    return state.name if state else entity_id
+
+
+async def _cannot_reach(hass: HomeAssistant, host: str) -> str | None:
+    """Return an error key when no panel answers at this address."""
+    try:
+        await PixooClient(async_get_clientsession(hass), host).async_probe()
+    except ValueError:
+        return "invalid_host"
+    except PixooError:
+        return "cannot_connect"
+    return None
+
+
+# The panel
 
 
 class PixooClaudeConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Handle the initial setup."""
+    """Add a panel, or change its address."""
 
     VERSION = 1
+    MINOR_VERSION = 2
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
+        """Ask for a name and an address."""
         errors: dict[str, str] = {}
-
         if user_input is not None:
-            ip_address: str = user_input[CONF_IP_ADDRESS].strip()
-            name: str = user_input[CONF_NAME].strip()
-
-            await self.async_set_unique_id(ip_address)
-            self._abort_if_unique_id_configured()
-
-            if not await pixoo.async_reachable(ip_address):
-                errors["base"] = "cannot_connect"
+            host = user_input[CONF_IP_ADDRESS].strip()
+            name = user_input[CONF_NAME].strip() or DEFAULT_NAME
+            self._async_abort_entries_match({CONF_IP_ADDRESS: host})
+            if error := await _cannot_reach(self.hass, host):
+                errors["base"] = error
             else:
                 return self.async_create_entry(
-                    title=name,
-                    data={CONF_NAME: name, CONF_IP_ADDRESS: ip_address},
+                    title=name, data={CONF_NAME: name, CONF_IP_ADDRESS: host}
                 )
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_NAME, default=DEFAULT_NAME): TextSelector(),
+                vol.Required(CONF_IP_ADDRESS): TextSelector(),
+            }
+        )
+        return self.async_show_form(
+            step_id="user",
+            data_schema=self.add_suggested_values_to_schema(schema, user_input),
+            errors=errors,
+        )
 
-        schema = vol.Schema({
-            vol.Required(CONF_NAME, default=DEFAULT_NAME): str,
-            vol.Required(CONF_IP_ADDRESS): str,
-        })
-        return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change the address."""
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            host = user_input[CONF_IP_ADDRESS].strip()
+            if host != entry.data[CONF_IP_ADDRESS]:
+                self._async_abort_entries_match({CONF_IP_ADDRESS: host})
+            if error := await _cannot_reach(self.hass, host):
+                errors["base"] = error
+            else:
+                return self.async_update_and_abort(
+                    entry, data_updates={CONF_IP_ADDRESS: host}
+                )
+        schema = vol.Schema({vol.Required(CONF_IP_ADDRESS): TextSelector()})
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=self.add_suggested_values_to_schema(
+                schema, user_input or entry.data
+            ),
+            errors=errors,
+            description_placeholders={"name": entry.title},
+        )
 
     @staticmethod
     @callback
     def async_get_options_flow(config_entry: ConfigEntry) -> PixooClaudeOptionsFlow:
+        """Return the options form."""
         return PixooClaudeOptionsFlow()
 
     @classmethod
@@ -69,156 +264,500 @@ class PixooClaudeConfigFlow(ConfigFlow, domain=DOMAIN):
     def async_get_supported_subentry_types(
         cls, config_entry: ConfigEntry
     ) -> dict[str, type[ConfigSubentryFlow]]:
-        """Monitored sensors are added as subentries on this config entry."""
-        return {SUBENTRY_TYPE_MONITOR: PixooMonitorSubentryFlow}
+        """Return what can be added to a panel."""
+        return {SUBENTRY_SENSOR: SensorFlow, SUBENTRY_PAGE: PageFlow}
+
+
+OPTIONS_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_CLAUDE_ENABLED): BooleanSelector(),
+        vol.Required(CONF_CODEX_ENABLED): BooleanSelector(),
+        vol.Required(CONF_COMBINE_USAGE): BooleanSelector(),
+        vol.Required(CONF_INVERT): BooleanSelector(),
+        vol.Required(CONF_PAGE_SECONDS): _number(2, 600, "s"),
+        vol.Required(CONF_BARS_PER_PAGE): _number(1, MAX_PER_PAGE),
+        vol.Required(CONF_CLOUD_WHEN_IDLE): BooleanSelector(),
+        vol.Required(SECTION_ALERTS): section(
+            vol.Schema(
+                {
+                    vol.Required(CONF_ALERT_PRIORITY): BooleanSelector(),
+                    vol.Required(CONF_ALERT_SECONDS): _number(5, 3600, "s"),
+                    vol.Required(CONF_HIGHLIGHTS): BooleanSelector(),
+                    vol.Required(CONF_FLASH_THRESHOLD): _number(50, 100, "%"),
+                }
+            )
+        ),
+        vol.Required(SECTION_LOOK): section(
+            vol.Schema(
+                {
+                    vol.Required(CONF_THEME): _choice(list(THEME_NAMES), "theme"),
+                    vol.Required(CONF_SHOW_CLOCK): BooleanSelector(),
+                    vol.Required(CONF_DANCE): BooleanSelector(),
+                }
+            )
+        ),
+    }
+)
+WHOLE_OPTIONS = (
+    CONF_PAGE_SECONDS,
+    CONF_BARS_PER_PAGE,
+    CONF_ALERT_SECONDS,
+    CONF_FLASH_THRESHOLD,
+)
 
 
 class PixooClaudeOptionsFlow(OptionsFlow):
-    """Edit IP + display options after setup."""
+    """Choices for the whole panel. Works while the panel is off."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        errors: dict[str, str] = {}
-        current_ip: str = self.config_entry.data.get(CONF_IP_ADDRESS, "")
-        opts = self.config_entry.options
-
+        """Show the options."""
+        options = self.config_entry.options
         if user_input is not None:
-            new_ip: str = user_input[CONF_IP_ADDRESS].strip()
-            if not await pixoo.async_reachable(new_ip):
-                errors["base"] = "cannot_connect"
-            else:
-                self.hass.config_entries.async_update_entry(
-                    self.config_entry,
-                    data={**self.config_entry.data, CONF_IP_ADDRESS: new_ip},
-                )
-                return self.async_create_entry(title="", data={
-                    CONF_CLAUDE_ENABLED:  user_input.get(CONF_CLAUDE_ENABLED, True),
-                    CONF_CLOUD_WHEN_IDLE: user_input.get(CONF_CLOUD_WHEN_IDLE, False),
-                    CONF_INVERT:          user_input.get(CONF_INVERT, False),
-                    CONF_FLASH_THRESHOLD: user_input.get(CONF_FLASH_THRESHOLD, 95),
-                    CONF_DANCE:           user_input.get(CONF_DANCE, False),
-                    CONF_PAGE_SECONDS:    user_input.get(CONF_PAGE_SECONDS, 8),
-                    CONF_ALERT_PRIORITY:  user_input.get(CONF_ALERT_PRIORITY, True),
-                    CONF_BARS_PER_PAGE:   user_input.get(CONF_BARS_PER_PAGE, 2),
-                    CONF_SHOW_CLOCK:      user_input.get(CONF_SHOW_CLOCK, True),
-                    CONF_BRIGHTNESS:      user_input.get(CONF_BRIGHTNESS, 80),
-                })
-
-        schema = vol.Schema({
-            vol.Required(CONF_IP_ADDRESS, default=current_ip): str,
-            vol.Optional(CONF_CLAUDE_ENABLED, default=opts.get(CONF_CLAUDE_ENABLED, True)): bool,
-            vol.Optional(CONF_CLOUD_WHEN_IDLE, default=opts.get(CONF_CLOUD_WHEN_IDLE, False)): bool,
-            vol.Optional(CONF_INVERT, default=opts.get(CONF_INVERT, False)): bool,
-            vol.Optional(CONF_FLASH_THRESHOLD, default=opts.get(CONF_FLASH_THRESHOLD, 95)):
-                vol.All(int, vol.Range(min=50, max=100)),
-            vol.Optional(CONF_DANCE, default=opts.get(CONF_DANCE, False)): bool,
-            vol.Optional(CONF_PAGE_SECONDS, default=opts.get(CONF_PAGE_SECONDS, 8)):
-                vol.All(int, vol.Range(min=2, max=60)),
-            vol.Optional(CONF_ALERT_PRIORITY, default=opts.get(CONF_ALERT_PRIORITY, True)): bool,
-            vol.Optional(CONF_BARS_PER_PAGE, default=opts.get(CONF_BARS_PER_PAGE, 2)):
-                vol.All(int, vol.Range(min=1, max=4)),
-            vol.Optional(CONF_SHOW_CLOCK, default=opts.get(CONF_SHOW_CLOCK, True)): bool,
-            vol.Optional(CONF_BRIGHTNESS, default=opts.get(CONF_BRIGHTNESS, 80)):
-                vol.All(int, vol.Range(min=0, max=100)),
-        })
-        return self.async_show_form(step_id="init", data_schema=schema, errors=errors)
+            changed = _flat(user_input)
+            for key in WHOLE_OPTIONS:
+                changed[key] = int(changed[key])
+            return self.async_create_entry(data={**options, **changed})
+        return self.async_show_form(
+            step_id="init",
+            data_schema=self.add_suggested_values_to_schema(
+                OPTIONS_SCHEMA,
+                _in_sections(OPTIONS_SCHEMA, {**DEFAULT_OPTIONS, **options}),
+            ),
+        )
 
 
-class PixooMonitorSubentryFlow(ConfigSubentryFlow):
-    """Add / edit a monitored sensor shown as a rotating page on the panel."""
+# Sensors
+
+
+class SensorFlow(ConfigSubentryFlow):
+    """Add or change one monitored sensor."""
+
+    def __init__(self) -> None:
+        """Start empty."""
+        self._data: dict[str, Any] = {}
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
-        return await self._show_form(user_input)
+        """Ask which entity to show."""
+        return await self._pick_entity("user", user_input)
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
-        return await self._show_form(user_input, reconfigure=True)
+        """Start from the stored settings."""
+        if not self._data:
+            self._data = dict(self._get_reconfigure_subentry().data)
+            if self._data.get(CONF_VALUE_TYPE) == VALUE_TYPE_PERCENTAGE:
+                # Version 1 ignored these two in percentage mode.
+                self._data[CONF_MIN], self._data[CONF_MAX] = 0, 100
+        return await self._pick_entity("reconfigure", user_input)
 
-    async def _show_form(
-        self, user_input: dict[str, Any] | None, reconfigure: bool = False,
+    async def _pick_entity(
+        self, step_id: str, user_input: dict[str, Any] | None
     ) -> SubentryFlowResult:
-        errors: dict[str, str] = {}
-        existing: dict[str, Any] = {}
-        if reconfigure:
-            existing = dict(self._get_reconfigure_subentry().data)
-
         if user_input is not None:
-            try:
-                entity_id = str(user_input["entity_id"]).strip()
-                label = str(user_input.get("label", "")).strip()
-                min_value = float(user_input.get("min_value", 0))
-                max_value = float(user_input.get("max_value", 100))
-                value_type = str(user_input.get("value_type", "percentage"))
-                unit = str(user_input.get("unit", "")).strip()
-                threshold = float(user_input.get("threshold", 0))
-                icon = str(user_input.get("icon", "none"))
-                color = str(user_input.get("color", "white"))
-            except (KeyError, TypeError, ValueError):
-                errors["base"] = "invalid_monitor_config"
-            else:
-                if not entity_id or value_type not in {"percentage", "raw"}:
-                    errors["base"] = "invalid_monitor_config"
-                elif max_value <= min_value:
-                    errors["base"] = "invalid_range"
-                elif value_type == "percentage" and not 0 <= threshold <= 100:
-                    errors["base"] = "threshold_range"
-                else:
-                    title = label or entity_id.split(".")[-1].replace("_", " ").title()
-                    data = {
-                        "entity_id": entity_id,
-                        "label": label,
-                        "min_value": min_value,
-                        "max_value": max_value,
-                        "value_type": value_type,
-                        "unit": unit,
-                        "threshold": threshold,
-                        "icon": icon,
-                        "color": color,
-                    }
-                    if reconfigure:
-                        return self.async_update_and_abort(
-                            self._get_entry(),
-                            self._get_reconfigure_subentry(),
-                            title=title, data=data,
-                        )
-                    return self.async_create_entry(title=title, data=data)
+            self._data.pop(CONF_LABEL, None)
+            self._data.update(_flat(user_input))
+            return await self.async_step_details()
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_ENTITY_ID): EntitySelector(),
+                vol.Optional(CONF_LABEL): TextSelector(),
+            }
+        )
+        return self.async_show_form(
+            step_id=step_id,
+            data_schema=self.add_suggested_values_to_schema(schema, self._data),
+            last_step=False,
+        )
 
-        schema = vol.Schema({
-            vol.Required("entity_id", default=existing.get("entity_id", "")): EntitySelector(),
-            vol.Optional("label", default=existing.get("label", "")): str,
-            vol.Optional("min_value", default=existing.get("min_value", 0)): vol.Coerce(float),
-            vol.Optional("max_value", default=existing.get("max_value", 100)): vol.Coerce(float),
-            vol.Optional("value_type", default=existing.get("value_type", "percentage")):
-                SelectSelector(SelectSelectorConfig(options=[
-                    SelectOptionDict(value="percentage", label="Percentage"),
-                    SelectOptionDict(value="raw", label="Raw value"),
-                ])),
-            vol.Optional("unit", default=existing.get("unit", "")): str,
-            vol.Optional("threshold", default=existing.get("threshold", 0)): vol.Coerce(float),
-            vol.Optional("icon", default=existing.get("icon", "none")):
-                SelectSelector(SelectSelectorConfig(options=[
-                    SelectOptionDict(value="none", label="None"),
-                    SelectOptionDict(value="bolt", label="Bolt"),
-                    SelectOptionDict(value="cal", label="Calendar"),
-                    SelectOptionDict(value="star", label="Star"),
-                    SelectOptionDict(value="dot", label="Dot"),
-                    SelectOptionDict(value="square", label="Square"),
-                ])),
-            vol.Optional("color", default=existing.get("color", "white")):
-                SelectSelector(SelectSelectorConfig(options=[
-                    SelectOptionDict(value="white", label="White"),
-                    SelectOptionDict(value="orange", label="Orange"),
-                    SelectOptionDict(value="green", label="Green"),
-                    SelectOptionDict(value="amber", label="Amber"),
-                    SelectOptionDict(value="red", label="Red"),
-                    SelectOptionDict(value="blue", label="Blue"),
-                    SelectOptionDict(value="cyan", label="Cyan"),
-                    SelectOptionDict(value="magenta", label="Magenta"),
-                ])),
-        })
-        step = "reconfigure" if reconfigure else "user"
-        return self.async_show_form(step_id=step, data_schema=schema, errors=errors)
+    def _details_schema(self) -> vol.Schema:
+        entity_id = self._data[CONF_ENTITY_ID]
+        state = self.hass.states.get(entity_id)
+        unit = state.attributes.get("unit_of_measurement") if state else None
+        in_words = (
+            state is not None
+            and unit is None
+            and to_number(state.state) is None
+            and state.state not in ("unknown", "unavailable")
+        )
+        alerts: dict[vol.Marker, Any]
+        if in_words:
+            alerts = {
+                vol.Optional(CONF_ALERT_STATES): StateSelector(
+                    StateSelectorConfig(entity_id=entity_id, multiple=True)
+                ),
+            }
+        else:
+            level = _number(step=None, unit=unit)
+            alerts = {
+                vol.Required(CONF_DIRECTION, default=HIGH_IS_BAD): _choice(
+                    [HIGH_IS_BAD, LOW_IS_BAD], "direction"
+                ),
+                vol.Optional(CONF_WARN): level,
+                vol.Optional(CONF_CRITICAL): level,
+                vol.Optional(CONF_MARGIN): _number(0, step=None, unit=unit),
+            }
+        alerts[vol.Optional(CONF_HOLD_MINUTES, default=0)] = _number(
+            0, 1440, "min", None
+        )
+        look: dict[vol.Marker, Any] = {
+            vol.Required(CONF_ICON, default="none"): ICON_CHOICE,
+            vol.Required(CONF_COLOR, default="auto"): _choice(
+                list(ACCENT_NAMES), "color"
+            ),
+        }
+        if not in_words:
+            look |= {
+                vol.Optional(CONF_UNIT): TextSelector(),
+                vol.Optional(CONF_PRECISION): _number(0, 4),
+                vol.Optional(CONF_MIN): ANY_NUMBER,
+                vol.Optional(CONF_MAX): ANY_NUMBER,
+                vol.Required(
+                    CONF_HISTORY_HOURS, default=DEFAULT_HISTORY_HOURS
+                ): _number(1, 168, "h"),
+                vol.Required(CONF_ZERO_IS_OFF, default=False): BooleanSelector(),
+            }
+        return vol.Schema(
+            {
+                vol.Required(CONF_WIDGET, default=WidgetKind.AUTO.value): _choice(
+                    [kind.value for kind in WidgetKind], "widget"
+                ),
+                vol.Required(SECTION_ALERTS): section(vol.Schema(alerts)),
+                vol.Required(SECTION_LOOK): section(
+                    vol.Schema(look), {"collapsed": True}
+                ),
+            }
+        )
+
+    async def async_step_details(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Ask how to show it. Everything here may stay as it is."""
+        schema = self._details_schema()
+        errors: dict[str, str] = {}
+        shown: Mapping[str, Any] = self._data
+        if user_input is not None:
+            shown = _flat(user_input)
+            if error := _sensor_error(shown):
+                errors["base"] = error
+            else:
+                return self._save(shown)
+        return self.async_show_form(
+            step_id="details",
+            data_schema=self.add_suggested_values_to_schema(
+                schema, _in_sections(schema, shown)
+            ),
+            errors=errors,
+            description_placeholders={
+                "name": self._data.get(CONF_LABEL)
+                or _entity_name(self.hass, self._data[CONF_ENTITY_ID])
+            },
+        )
+
+    def _save(self, details: Mapping[str, Any]) -> SubentryFlowResult:
+        entity_id = self._data[CONF_ENTITY_ID]
+        label = self._data.get(CONF_LABEL, "")
+        high = details.get(CONF_DIRECTION, HIGH_IS_BAD) == HIGH_IS_BAD
+        data = {
+            CONF_ENTITY_ID: entity_id,
+            CONF_LABEL: label,
+            **details,
+            # Version 1 reads these two, so a downgrade still shows the sensor.
+            CONF_VALUE_TYPE: VALUE_TYPE_RAW,
+            CONF_THRESHOLD: details.get(CONF_CRITICAL, 0) if high else 0,
+        }
+        title = label or _entity_name(self.hass, entity_id)
+        if self.source == SOURCE_RECONFIGURE:
+            return self.async_update_and_abort(
+                self._get_entry(),
+                self._get_reconfigure_subentry(),
+                title=title,
+                data=data,
+            )
+        return self.async_create_entry(title=title, data=data)
+
+
+def _sensor_error(data: Mapping[str, Any]) -> str | None:
+    low, high = data.get(CONF_MIN), data.get(CONF_MAX)
+    if low is not None and high is not None and high <= low:
+        return "invalid_range"
+    warn, critical = data.get(CONF_WARN), data.get(CONF_CRITICAL)
+    if warn is not None and critical is not None:
+        low_is_bad = data.get(CONF_DIRECTION) == LOW_IS_BAD
+        if (critical > warn) if low_is_bad else (critical < warn):
+            return "levels_swapped"
+    return None
+
+
+# Pages
+
+
+WHEN_SECTION = {
+    vol.Optional(CONF_DWELL): _number(2, 600, "s"),
+    vol.Optional(CONF_SHOW_ENTITY): EntitySelector(),
+}
+
+
+class PageFlow(ConfigSubentryFlow):
+    """Add or change one page."""
+
+    def __init__(self) -> None:
+        """Start empty."""
+        self._data: dict[str, Any] = {}
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Ask for the kind of page."""
+        return self.async_show_menu(
+            step_id="user", menu_options=[KIND_SENSORS, KIND_USAGE, KIND_JOB]
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Open the form of the stored page."""
+        subentry = self._get_reconfigure_subentry()
+        self._data = {**subentry.data, CONF_TITLE: subentry.title}
+        steps = {
+            KIND_USAGE: self.async_step_usage,
+            KIND_JOB: self.async_step_job,
+        }
+        step = steps.get(self._data.get(CONF_KIND, ""), self.async_step_sensors)
+        return await step()
+
+    def _sensor_choice(self) -> SelectSelector | None:
+        """Return a list of the monitored sensors, or None without any."""
+        options = [
+            SelectOptionDict(value=subentry.subentry_id, label=subentry.title)
+            for subentry in self._get_entry().subentries.values()
+            if subentry.subentry_type == SUBENTRY_SENSOR
+        ]
+        if not options:
+            return None
+        return SelectSelector(
+            SelectSelectorConfig(
+                options=options, multiple=True, mode=SelectSelectorMode.DROPDOWN
+            )
+        )
+
+    def _known_sensors(self) -> list[str]:
+        """Return the chosen sensors that still exist."""
+        return [
+            sensor_id
+            for sensor_id in self._data.get(CONF_SENSORS) or ()
+            if sensor_id in self._get_entry().subentries
+        ]
+
+    async def async_step_sensors(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Pick sensors and a layout."""
+        choice = self._sensor_choice()
+        if choice is None:
+            return self.async_abort(reason="no_sensors")
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_TITLE): TextSelector(),
+                vol.Required(CONF_SENSORS): choice,
+                vol.Required(CONF_LAYOUT, default=Layout.AUTO.value): _choice(
+                    [layout.value for layout in Layout], "layout"
+                ),
+                vol.Required(SECTION_WHEN): section(
+                    vol.Schema(WHEN_SECTION), {"collapsed": True}
+                ),
+            }
+        )
+        errors: dict[str, str] = {}
+        shown: Mapping[str, Any] = {**self._data, CONF_SENSORS: self._known_sensors()}
+        if user_input is not None:
+            shown = _flat(user_input)
+            chosen = shown.get(CONF_SENSORS) or []
+            if not chosen:
+                errors[CONF_SENSORS] = "pick_sensor"
+            elif len(chosen) > MAX_PER_PAGE:
+                errors[CONF_SENSORS] = "too_many_sensors"
+            else:
+                return await self._continue(KIND_SENSORS, shown)
+        return self._page_form(
+            KIND_SENSORS, schema, _in_sections(schema, shown), errors
+        )
+
+    async def async_step_usage(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Pick up to four percentages and when they reset."""
+        fields: dict[vol.Marker, Any] = {vol.Required(CONF_TITLE): TextSelector()}
+        for number, name in enumerate(SECTION_METERS):
+            marker = vol.Required if number == 0 else vol.Optional
+            fields[vol.Required(name)] = section(
+                vol.Schema(
+                    {
+                        marker(CONF_ENTITY_ID): EntitySelector(),
+                        vol.Optional(CONF_LABEL): TextSelector(),
+                        vol.Optional(CONF_RESET_ENTITY): EntitySelector(),
+                        vol.Required(
+                            CONF_COUNTS_LEFT, default=False
+                        ): BooleanSelector(),
+                    }
+                ),
+                {"collapsed": number > 0},
+            )
+        fields[vol.Required(SECTION_WHEN)] = section(
+            vol.Schema(WHEN_SECTION), {"collapsed": True}
+        )
+        schema = vol.Schema(fields)
+        if user_input is not None:
+            data = _flat(
+                {
+                    key: value
+                    for key, value in user_input.items()
+                    if key not in SECTION_METERS
+                }
+            )
+            meters = [_flat(user_input.get(name) or {}) for name in SECTION_METERS]
+            data[CONF_METERS] = [
+                {CONF_LABEL: _entity_name(self.hass, meter[CONF_ENTITY_ID]), **meter}
+                for meter in meters
+                if CONF_ENTITY_ID in meter
+            ]
+            return await self._continue(KIND_USAGE, data)
+        shown = _in_sections(schema, self._data)
+        for name in SECTION_METERS:
+            shown[name] = {}
+        shown.update(
+            zip(SECTION_METERS, self._data.get(CONF_METERS) or (), strict=False)
+        )
+        return self._page_form(KIND_USAGE, schema, shown, {})
+
+    async def async_step_job(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Pick the entities that describe a job."""
+        extra: dict[vol.Marker, Any] = {
+            vol.Required(CONF_ICON, default="none"): ICON_CHOICE,
+            vol.Optional(CONF_DETAIL_ENTITY): EntitySelector(),
+            vol.Required(CONF_DONE_MINUTES, default=DEFAULT_DONE_MINUTES): _number(
+                0, 1440, "min"
+            ),
+        }
+        if (choice := self._sensor_choice()) is not None:
+            extra[vol.Optional(CONF_SENSORS)] = choice
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_TITLE): TextSelector(),
+                vol.Optional(CONF_STATE_ENTITY): EntitySelector(),
+                vol.Optional(CONF_PROGRESS_ENTITY): EntitySelector(),
+                vol.Optional(CONF_REMAINING_ENTITY): EntitySelector(),
+                vol.Optional(CONF_FINISH_ENTITY): EntitySelector(),
+                vol.Required(SECTION_EXTRA): section(
+                    vol.Schema(extra), {"collapsed": True}
+                ),
+                vol.Required(SECTION_WHEN): section(
+                    vol.Schema(WHEN_SECTION), {"collapsed": True}
+                ),
+            }
+        )
+        errors: dict[str, str] = {}
+        shown: Mapping[str, Any] = {**self._data, CONF_SENSORS: self._known_sensors()}
+        if user_input is not None:
+            shown = _flat(user_input)
+            needed = (
+                CONF_STATE_ENTITY,
+                CONF_PROGRESS_ENTITY,
+                CONF_REMAINING_ENTITY,
+                CONF_FINISH_ENTITY,
+            )
+            if not any(key in shown for key in needed):
+                errors["base"] = "job_needs_entity"
+            elif len(shown.get(CONF_SENSORS) or ()) > JOB_SENSORS:
+                errors["base"] = "too_many_job_sensors"
+            else:
+                return await self._continue(KIND_JOB, shown)
+        return self._page_form(KIND_JOB, schema, _in_sections(schema, shown), errors)
+
+    def _page_form(
+        self,
+        kind: str,
+        schema: vol.Schema,
+        shown: Mapping[str, Any],
+        errors: dict[str, str],
+    ) -> SubentryFlowResult:
+        return self.async_show_form(
+            step_id=kind,
+            data_schema=self.add_suggested_values_to_schema(schema, shown),
+            errors=errors,
+        )
+
+    async def _continue(self, kind: str, data: Mapping[str, Any]) -> SubentryFlowResult:
+        """Ask for the states of the chosen entities, if there are any."""
+        kept = {
+            key: self._data[key]
+            for key in (CONF_ACTIVE_STATES, CONF_SHOW_STATES)
+            if key in self._data
+        }
+        same = {
+            CONF_ACTIVE_STATES: CONF_STATE_ENTITY,
+            CONF_SHOW_STATES: CONF_SHOW_ENTITY,
+        }
+        self._data = {
+            CONF_KIND: kind,
+            **data,
+            **{
+                key: value
+                for key, value in kept.items()
+                if data.get(same[key]) == self._data.get(same[key])
+            },
+        }
+        if CONF_STATE_ENTITY in data or CONF_SHOW_ENTITY in data:
+            return await self.async_step_states()
+        return self._save()
+
+    async def async_step_states(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Ask in which states the job runs and the page is shown."""
+        fields: dict[vol.Marker, Any] = {}
+        names = {"job": "-", "condition": "-"}
+        if entity_id := self._data.get(CONF_STATE_ENTITY):
+            fields[vol.Required(CONF_ACTIVE_STATES)] = StateSelector(
+                StateSelectorConfig(entity_id=entity_id, multiple=True)
+            )
+            names["job"] = _entity_name(self.hass, entity_id)
+        if entity_id := self._data.get(CONF_SHOW_ENTITY):
+            fields[vol.Required(CONF_SHOW_STATES)] = StateSelector(
+                StateSelectorConfig(entity_id=entity_id, multiple=True)
+            )
+            names["condition"] = _entity_name(self.hass, entity_id)
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            errors = {
+                str(key): "pick_state" for key in fields if not user_input.get(str(key))
+            }
+            if not errors:
+                self._data.update(user_input)
+                return self._save()
+        return self.async_show_form(
+            step_id="states",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(fields), user_input or self._data
+            ),
+            errors=errors,
+            description_placeholders=names,
+        )
+
+    def _save(self) -> SubentryFlowResult:
+        data = dict(self._data)
+        title = data.pop(CONF_TITLE)
+        if self.source == SOURCE_RECONFIGURE:
+            return self.async_update_and_abort(
+                self._get_entry(),
+                self._get_reconfigure_subentry(),
+                title=title,
+                data=data,
+            )
+        return self.async_create_entry(title=title, data=data)

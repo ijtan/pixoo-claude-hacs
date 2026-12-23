@@ -1,0 +1,117 @@
+show_message:
+  fields:
+    title:
+      required: true
+      example: Washing machine
+      selector:
+        text:
+    text:
+      example: The laundry is done
+      selector:
+        text:
+          multiline: true
+    icon:
+      default: "none"
+      selector:
+        select:
+          mode: dropdown
+          translation_key: icon
+          options:
+            - "none"
+            - bolt
+            - cal
+            - star
+            - dot
+            - square
+            - thermometer
+            - drop
+            - fan
+            - server
+            - disk
+            - laptop
+            - chip
+            - house
+            - plug
+            - sun
+            - cloud
+            - rain
+            - snow
+            - wind
+            - window
+            - door
+            - door_open
+            - vent
+            - vent_open
+            - printer
+            - washer
+            - dish
+            - oven
+            - fridge
+            - tv
+            - lamp
+            - battery
+            - wifi
+            - lock
+            - unlock
+            - bell
+            - check
+            - cross
+            - alert
+            - clock
+            - timer
+            - leaf
+            - coin
+            - person
+            - car
+            - bin
+            - air
+            - download
+            - prompt
+            - gauge
+            - chart
+            - flag
+            - pause
+            - layers
+            - shield
+            - info
+    severity:
+      default: info
+      selector:
+        select:
+          translation_key: severity
+          options:
+            - info
+            - warning
+            - critical
+    duration:
+      default: 15
+      selector:
+        number:
+          min: 2
+          max: 3600
+          mode: box
+          unit_of_measurement: s
+    config_entry_id: &panel
+      selector:
+        config_entry:
+          integration: pixoo_claude
+
+next_page:
+  fields:
+    config_entry_id: *panel
+
+show_page:
+  fields:
+    page:
+      required: true
+      example: Claude
+      selector:
+        text:
+    duration:
+      selector:
+        number:
+          min: 2
+          max: 3600
+          mode: box
+          unit_of_measurement: s
+    config_entry_id: *panel

@@ -1,0 +1,329 @@
+"""Usage limits: Claude and Codex found by themselves, others by choice."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
+
+from .const import (
+    CONF_COUNTS_LEFT,
+    CONF_ENTITY_ID,
+    CONF_LABEL,
+    CONF_RESET_ENTITY,
+    MAX_PER_PAGE,
+    MILESTONES,
+    USAGE_WARN,
+    WEEK_WORTH_SHOWING,
+)
+from .pixelkit.model import Meter, Severity
+from .sources import LastValue, Memory, end_time, number_of, seconds_until, usable
+
+CLAUDE_DOMAIN = "hass_claude_usage"
+CODEX_DOMAIN = "codex_usage"
+
+MILESTONE_REARM = 10
+"""Points a meter must fall before the same milestone counts again."""
+
+
+@dataclass(frozen=True, slots=True)
+class MeterConfig:
+    """Where one meter gets its numbers."""
+
+    label: str
+    entity_id: str
+    reset_entity: str | None = None
+    pace_entity: str | None = None
+    counts_left: bool = False
+    brand: str = ""
+    short: bool = True
+    """A window of hours. Any use of it means someone is working right now."""
+
+
+@dataclass(frozen=True, slots=True)
+class ExtraConfig:
+    """Paid extra usage, shown only while a limit is full."""
+
+    enabled_entity: str
+    percent_entity: str | None
+    credits_entity: str | None
+    limit_entity: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class AccountConfig:
+    """The meters of one account."""
+
+    key: str
+    title: str
+    brand: str
+    meters: tuple[MeterConfig, ...]
+    extra: ExtraConfig | None = None
+
+    def entity_ids(self) -> set[str]:
+        """Return every entity this account reads."""
+        found: set[str | None] = set()
+        for meter in self.meters:
+            found |= {meter.entity_id, meter.reset_entity, meter.pace_entity}
+        if self.extra:
+            found |= {
+                self.extra.enabled_entity,
+                self.extra.percent_entity,
+                self.extra.credits_entity,
+                self.extra.limit_entity,
+            }
+        return {entity_id for entity_id in found if entity_id}
+
+
+# (label, usage key, reset key, pace key)
+_METERS: dict[str, tuple[tuple[str, str, str, str], ...]] = {
+    CLAUDE_DOMAIN: (
+        ("Session", "session_usage_percent", "session_reset_time", ""),
+        ("Week", "week_usage_percent", "week_reset_time", "week_usage_pace"),
+    ),
+    CODEX_DOMAIN: (
+        ("5 hours", "five_hour_usage", "five_hour_reset", ""),
+        ("Week", "weekly_usage", "weekly_reset", "weekly_pace"),
+    ),
+}
+_BRANDS = {CLAUDE_DOMAIN: ("claude", "Claude"), CODEX_DOMAIN: ("codex", "Codex")}
+
+
+def find_accounts(hass: HomeAssistant, domain: str) -> tuple[AccountConfig, ...]:
+    """Find the accounts of a usage integration through the entity registry.
+
+    Entities are recognised by unique id, so renaming them changes nothing.
+    Disabled entities are left out.
+    """
+    registry = er.async_get(hass)
+    brand, name = _BRANDS[domain]
+    accounts: list[AccountConfig] = []
+    for entry in hass.config_entries.async_entries(domain):
+        found: dict[str, str] = {}
+        prefixes = [f"{part}_" for part in (entry.entry_id, entry.unique_id) if part]
+        for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+            if entity.disabled_by is not None or entity.platform != domain:
+                continue
+            key = next(
+                (
+                    entity.unique_id.removeprefix(prefix)
+                    for prefix in prefixes
+                    if entity.unique_id.startswith(prefix)
+                ),
+                entity.translation_key,
+            )
+            if key:
+                found[key] = entity.entity_id
+        meters = tuple(
+            MeterConfig(
+                label,
+                found[usage],
+                found.get(reset),
+                found.get(pace),
+                brand=brand,
+                short=index == 0,
+            )
+            for index, (label, usage, reset, pace) in enumerate(_METERS[domain])
+            if usage in found
+        )
+        if not meters:
+            continue
+        extra = None
+        if "extra_usage_enabled" in found:
+            extra = ExtraConfig(
+                found["extra_usage_enabled"],
+                found.get("extra_usage_percent"),
+                found.get("extra_usage_credits"),
+                found.get("extra_usage_limit"),
+            )
+        number = len(accounts) + 1
+        accounts.append(
+            AccountConfig(
+                key=f"{brand}:{entry.entry_id}",
+                title=name if number == 1 else f"{name} {number}",
+                brand=brand,
+                meters=meters,
+                extra=extra,
+            )
+        )
+    return tuple(accounts)
+
+
+def combined(accounts: tuple[AccountConfig, ...]) -> tuple[AccountConfig, ...]:
+    """Put the meters of all accounts on one page, if they fit."""
+    meters = tuple(meter for account in accounts for meter in account.meters)
+    if len(accounts) < 2 or len(meters) > MAX_PER_PAGE:
+        return accounts
+    return (AccountConfig("usage", "Usage", accounts[0].brand, meters),)
+
+
+def account_from_config(
+    key: str, title: str, meters: Iterable[Mapping[str, Any]]
+) -> AccountConfig:
+    """Return the meters of a usage page made by the user."""
+    return AccountConfig(
+        key=key,
+        title=title,
+        brand="",
+        meters=tuple(
+            MeterConfig(
+                label=str(meter.get(CONF_LABEL) or ""),
+                entity_id=str(meter[CONF_ENTITY_ID]),
+                reset_entity=meter.get(CONF_RESET_ENTITY) or None,
+                counts_left=bool(meter.get(CONF_COUNTS_LEFT, False)),
+            )
+            for meter in meters
+            if meter.get(CONF_ENTITY_ID)
+        ),
+    )
+
+
+@dataclass(slots=True)
+class Milestones:
+    """Which levels a meter has already passed."""
+
+    reached: float | None = None
+
+    def crossed(self, used: float) -> bool:
+        """Return True when the meter passes a milestone for the first time."""
+        level = max((step for step in MILESTONES if used >= step), default=0)
+        before, self.reached = self.reached, float(level)
+        if before is None:
+            return False
+        if level > before:
+            return True
+        if used > before - MILESTONE_REARM:
+            self.reached = before
+        return False
+
+
+class UsageSource:
+    """Follows the meters of one account."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        config: AccountConfig,
+        memory: Memory,
+        full_at: float,
+    ) -> None:
+        """Pick up where a previous load left off."""
+        self._hass = hass
+        self.config = config
+        self._full_at = full_at
+        self._last = [
+            memory.keep(f"last:{config.key}:{index}", meter, LastValue)
+            for index, meter in enumerate(config.meters)
+        ]
+        self._milestones = [
+            memory.keep(f"milestone:{config.key}:{index}", meter, Milestones)
+            for index, meter in enumerate(config.meters)
+        ]
+
+    def _used(self, meter: MeterConfig) -> float | None:
+        value = number_of(self._hass, meter.entity_id)
+        if value is None:
+            return None
+        if meter.counts_left:
+            value = 100 - value
+        return max(0.0, min(100.0, value))
+
+    def observe(self) -> bool:
+        """Take note of the current numbers. Return True at a new milestone."""
+        crossed = False
+        for index, meter in enumerate(self.config.meters):
+            used = self._used(meter)
+            if used is None:
+                continue
+            last = self._last[index]
+            last.value = used
+            state = self._hass.states.get(meter.entity_id)
+            last.at = state.last_reported if state else None
+            crossed |= self._milestones[index].crossed(used)
+        return crossed
+
+    def meters(self) -> tuple[Meter, ...]:
+        """Return what to draw."""
+        meters = [self._meter(index) for index in range(len(self.config.meters))]
+        if (extra := self._extra(meters)) is not None:
+            meters.append(extra)
+        return tuple(meters)
+
+    def _meter(self, index: int) -> Meter:
+        config = self.config.meters[index]
+        used = self._used(config)
+        stale = None
+        if used is None:
+            used, stale = self._last[index].value, self._last[index].age()
+        resets = None
+        if used:
+            # At zero the window has not started, and some sources keep moving
+            # its end forward.
+            target = end_time(
+                self._hass.states.get(config.reset_entity)
+                if config.reset_entity
+                else None
+            )
+            resets = None if target is None else seconds_until(target)
+        return Meter(
+            label=config.label,
+            used=used,
+            resets_in_s=resets,
+            pace=number_of(self._hass, config.pace_entity),
+            severity=self._severity(used if stale is None else None),
+            stale_s=stale,
+            brand=config.brand,
+        )
+
+    def in_use(self) -> bool:
+        """Return True when the numbers matter right now.
+
+        A long window counts once it is half used, so an unused session does
+        not hide a week that is nearly full.
+        """
+        return any(
+            (last.value or 0) > 0
+            if meter.short
+            else (last.value or 0) >= WEEK_WORTH_SHOWING
+            for meter, last in zip(self.config.meters, self._last, strict=True)
+        )
+
+    def _severity(self, used: float | None) -> Severity:
+        if used is None:
+            return Severity.OK
+        if used >= min(100.0, self._full_at):
+            return Severity.CRITICAL
+        return Severity.WARN if used >= USAGE_WARN else Severity.OK
+
+    def _extra(self, meters: list[Meter]) -> Meter | None:
+        """Return the paid extra usage while a limit is full."""
+        extra = self.config.extra
+        if extra is None or not any((meter.used or 0) >= 100 for meter in meters):
+            return None
+        enabled = usable(self._hass.states.get(extra.enabled_entity))
+        if enabled is None or enabled.state.casefold() not in ("true", "on", "1"):
+            return None
+        used = number_of(self._hass, extra.percent_entity)
+        if used is None:
+            spent = number_of(self._hass, extra.credits_entity)
+            limit = number_of(self._hass, extra.limit_entity)
+            if spent is None or not limit:
+                return None
+            used = spent / limit * 100
+        if used <= 0:
+            return None
+        used = min(100.0, used)
+        return Meter(
+            label="Extra",
+            used=used,
+            severity=self._severity(used),
+            brand=self.config.brand,
+        )
+
+
+def has_data(meters: Iterable[Meter]) -> bool:
+    """Return True when at least one meter has a number."""
+    return any(meter.used is not None for meter in meters)

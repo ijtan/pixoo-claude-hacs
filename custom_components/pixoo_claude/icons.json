@@ -1,0 +1,33 @@
+{
+  "entity": {
+    "button": {
+      "next_page": {
+        "default": "mdi:page-next-outline"
+      }
+    },
+    "image": {
+      "picture": {
+        "default": "mdi:dots-grid"
+      }
+    },
+    "light": {
+      "screen": {
+        "default": "mdi:television",
+        "state": {
+          "off": "mdi:television-off"
+        }
+      }
+    }
+  },
+  "services": {
+    "next_page": {
+      "service": "mdi:page-next-outline"
+    },
+    "show_message": {
+      "service": "mdi:message-text-outline"
+    },
+    "show_page": {
+      "service": "mdi:book-open-page-variant-outline"
+    }
+  }
+}

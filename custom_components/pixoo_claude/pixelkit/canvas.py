@@ -10,7 +10,7 @@ from PIL import Image
 from .theme import BLACK
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping
 
     from .fonts import Font, Glyph
     from .theme import Colour
@@ -38,6 +38,15 @@ class Box:
     def bottom(self) -> int:
         """First row below the box."""
         return self.y + self.h
+
+    def touches(self, other: Box) -> bool:
+        """Whether the two share a pixel."""
+        return (
+            self.x < other.right
+            and other.x < self.right
+            and self.y < other.bottom
+            and other.y < self.bottom
+        )
 
     def cut_top(self, height: int, gap: int = 0) -> tuple[Box, Box]:
         """Split into a top part and the rest below a gap."""
@@ -84,8 +93,9 @@ class Mark:
 
     what: str
     box: Box
-    colour: Colour
     pixels: tuple[tuple[int, int], ...]
+    colours: tuple[Colour, ...]
+    """One for each of the pixels."""
     clean: bool
     """Whether it was drawn on an even background."""
 
@@ -126,16 +136,17 @@ class Canvas:
                 self.put(x, y, colour)
 
     def bitmap(
-        self, x: int, y: int, rows: Glyph, colour: Colour, what: str = "icon"
+        self, x: int, y: int, rows: Glyph, colour: Colour, second: Colour | None = None
     ) -> None:
-        """Draw a one-colour picture and record it."""
-        lit = tuple(
-            (x + i, y + j)
+        """Draw a picture and record it: '#' in the first colour, 'o' in the second."""
+        inks = {"#": colour, "o": second or colour}
+        lit = {
+            (x + i, y + j): inks[cell]
             for j, row in enumerate(rows)
             for i, cell in enumerate(row)
-            if cell == "#"
-        )
-        self._stamp(what, Box(x, y, len(rows[0]), len(rows)), colour, lit)
+            if cell in inks
+        }
+        self._stamp("icon", Box(x, y, len(rows[0]), len(rows)), lit)
 
     def text(self, x: int, y: int, text: str, font: Font, colour: Colour) -> int:
         """Draw text with its top left at x, y. Returns the column after it."""
@@ -154,7 +165,7 @@ class Canvas:
             cursor += font.advance(char) + font.gap
         end = cursor - font.gap
         box = Box(x, y, end - x, font.height + font.depth(text))
-        self._stamp(text, box, colour, tuple(lit))
+        self._stamp(text, box, dict.fromkeys(lit, colour))
         return end
 
     def centred(self, box: Box, y: int, text: str, font: Font, colour: Colour) -> None:
@@ -168,14 +179,14 @@ class Canvas:
         self.text(right - font.width(text), y, text, font, colour)
 
     def _stamp(
-        self, what: str, box: Box, colour: Colour, lit: Sequence[tuple[int, int]]
+        self, what: str, box: Box, lit: Mapping[tuple[int, int], Colour]
     ) -> None:
-        inside = [(x, y) for x, y in lit if 0 <= x < SIZE and 0 <= y < SIZE]
         under = {
             self.get(x, y)
             for y in range(max(0, box.y), min(SIZE, box.bottom))
             for x in range(max(0, box.x), min(SIZE, box.right))
         }
-        self.marks.append(Mark(what, box, colour, tuple(lit), len(under) <= 1))
-        for x, y in inside:
-            self._pixels[x, y] = colour
+        pixels, colours = tuple(lit), tuple(lit.values())
+        self.marks.append(Mark(what, box, pixels, colours, len(under) <= 1))
+        for (x, y), colour in lit.items():
+            self.put(x, y, colour)

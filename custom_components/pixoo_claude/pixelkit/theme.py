@@ -46,7 +46,13 @@ class Theme:
     accent: Colour
     """Neutral highlight: graphs, progress, icons without their own colour."""
     title: Colour
+    """Page titles. Quieter than ink: the clock next to them is of more use."""
+    cool: Colour = (110, 160, 255)
+    warm: Colour = (240, 140, 80)
+    """The lowest and highest temperature of a graph."""
     brands: Mapping[str, Colour] = field(default_factory=dict)
+    tints: Mapping[str, Colour] = field(default_factory=dict)
+    """This theme's own version of a colour in ``ACCENTS``."""
 
     @property
     def faded(self) -> Colour:
@@ -64,6 +70,15 @@ class Theme:
     def value(self, severity: Severity) -> Colour:
         """Colour for a number: ink while calm, the status colour otherwise."""
         return self.status(severity, self.ink)
+
+    @staticmethod
+    def off(colour: Colour) -> Colour:
+        """Colour of a bar in the dark half of a blink: low, not gone."""
+        return dim(colour, 0.3)
+
+    def tint(self, name: str) -> Colour | None:
+        """Colour the user gave a reading, or None for "auto"."""
+        return self.tints.get(name, ACCENTS.get(name))
 
     def brand(self, name: str) -> Colour:
         """Colour that stands for a brand."""
@@ -85,41 +100,55 @@ THEMES: dict[str, Theme] = {
         warn=(255, 176, 0),
         critical=(255, 48, 40),
         accent=(40, 170, 255),
-        title=(240, 240, 235),
+        title=(164, 172, 196),
         brands={"claude": (232, 126, 50), "codex": (110, 150, 255)},
     ),
     "cyberpunk": Theme(
         ink=(235, 245, 255),
         muted=(176, 110, 255),
         track=(58, 24, 86),
-        ok=(0, 230, 220),
+        ok=(0, 235, 190),
         warn=(255, 220, 0),
         critical=(255, 20, 90),
-        accent=(255, 40, 200),
+        accent=(110, 130, 255),
         title=(255, 60, 210),
         brands={"claude": (255, 126, 40), "codex": (0, 230, 220)},
+        cool=(90, 170, 255),
     ),
     "monokai": Theme(
         ink=(248, 248, 236),
         muted=(168, 160, 128),
         track=(58, 56, 44),
         ok=(160, 230, 50),
-        warn=(255, 140, 20),
+        warn=(255, 196, 40),
         critical=(249, 30, 100),
         accent=(80, 214, 240),
-        title=(230, 214, 90),
-        brands={"claude": (253, 130, 30), "codex": (160, 120, 255)},
+        title=(190, 182, 120),
+        brands={"claude": (238, 108, 48), "codex": (160, 120, 255)},
+        cool=(80, 190, 240),
+        warm=(238, 120, 80),
     ),
     "ember": Theme(
         ink=(255, 214, 160),
         muted=(196, 120, 60),
         track=(66, 34, 16),
-        ok=(255, 220, 160),
+        ok=(170, 140, 60),
         warn=(255, 150, 0),
         critical=(255, 10, 40),
-        accent=(255, 170, 60),
-        title=(255, 170, 60),
-        brands={"claude": (255, 130, 40), "codex": (230, 170, 110)},
+        accent=(186, 122, 84),
+        title=(196, 120, 60),
+        brands={"claude": (214, 112, 40), "codex": (190, 146, 116)},
+        cool=(176, 156, 136),
+        warm=(222, 104, 60),
+        tints={
+            "white": (255, 214, 160),
+            "orange": (214, 112, 40),
+            "green": (170, 140, 60),
+            "blue": (160, 126, 108),
+            "cyan": (180, 154, 110),
+            "magenta": (200, 96, 84),
+            "purple": (166, 108, 104),
+        },
     ),
     "ice": Theme(
         ink=(226, 242, 255),
@@ -129,7 +158,7 @@ THEMES: dict[str, Theme] = {
         warn=(255, 196, 60),
         critical=(255, 60, 70),
         accent=(130, 150, 255),
-        title=(160, 220, 255),
+        title=(130, 180, 220),
         brands={"claude": (240, 134, 60), "codex": (130, 150, 255)},
     ),
 }

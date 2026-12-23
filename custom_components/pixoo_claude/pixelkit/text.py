@@ -168,26 +168,29 @@ _SHORT = {
 """Shorter words, used only when a label does not fit."""
 
 
+def shorter_names(text: str) -> list[str]:
+    """List the text, then what is left after shortening or dropping words."""
+    found = [text]
+    if text.isupper():
+        swapped = " ".join(filter(None, (_SHORT.get(w, w) for w in text.split(" "))))
+        found.append(swapped or text)
+    words = re.split(r"(?<=[ \-_/])", found[-1])
+    while len(words) > 1:
+        words.pop()
+        found.append("".join(words).rstrip(" -_/,:(+&"))
+    return [name for name in dict.fromkeys(found) if len(name) > 1 or name == text]
+
+
 def shorten(text: str, font: Font, width: int) -> str:
     """Shorten text to a width.
 
     Known short forms first, then fewer words, then fewer letters and a dot.
     """
-    if font.width(text) <= width:
-        return text
-    if text.isupper():
-        swapped = " ".join(filter(None, (_SHORT.get(w, w) for w in text.split(" "))))
-        text = swapped or text
-        if font.width(text) <= width:
-            return text
-    # Cut between words, and at the joints of names such as "part-12_v3".
-    words = re.split(r"(?<=[ \-_/])", text)
-    while len(words) > 1:
-        words.pop()
-        shorter = "".join(words).rstrip(" -_/,:(+&")
-        if len(shorter) > 1 and font.width(shorter) <= width:
-            return shorter
-    word = words[0].rstrip()
+    names = shorter_names(text)
+    for name in names:
+        if font.width(name) <= width:
+            return name
+    word = names[-1].rstrip()
     while word:
         word = word[:-1]
         candidate = word.rstrip("-_/,.:(") + "."

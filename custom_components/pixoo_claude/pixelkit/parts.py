@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING
 
 from .canvas import Box
 from .fonts import HUGE, LARGE, MEDIUM, SMALL, WORD, XLARGE
-from .icons import ICON_SIZE, get_icon
-from .numbers import finite
+from .icons import ICON_SIZE, get_icon, scaled
+from .numbers import finite, in_front
 from .text import fit, label_text
 from .theme import BLACK, dim
 
@@ -40,7 +40,7 @@ def _unit_fonts(font: Font, parts: Parts) -> tuple[Font, ...]:
     if font is XLARGE:
         return (MEDIUM, SMALL)
     if font is LARGE:
-        return (MEDIUM, SMALL) if time or letters[:1] not in "°%" else (SMALL,)
+        return (SMALL,) if letters[:1] in "°%" else (MEDIUM, SMALL)
     if font is MEDIUM and time:
         return (MEDIUM, SMALL)
     return (SMALL,)
@@ -68,11 +68,14 @@ class Value:
                 total += self._word_gap
             total += self.font.width(digits)
             if letters:
-                total += self.font.gap + self.unit_font.width(letters)
+                total += self.unit_font.width(letters)
+                total += self.font.gap if digits else 0
         return total
 
     @property
     def _word_gap(self) -> int:
+        if in_front(self.parts):
+            return self.font.gap
         return self.font.gap + (2 if self.font.height >= 14 else 1)
 
     def draw(
@@ -84,8 +87,8 @@ class Value:
                 x += self._word_gap
             x = canvas.text(x, y, digits, self.font, colour)
             if letters:
-                x += self.font.gap
-                raised = letters[0] in "°%"
+                x += self.font.gap if digits else 0
+                raised = letters[0] in "°%$€£"
                 drop = 0 if raised else self.font.height - self.unit_font.height
                 x = canvas.text(x, y + drop, letters, self.unit_font, unit)
 
@@ -125,12 +128,24 @@ def draw_label(
     return used
 
 
-def draw_icon(canvas: Canvas, x: int, y: int, name: str, colour: Colour) -> bool:
-    """Draw an 8x8 icon if there is one by that name."""
+def draw_icon(
+    canvas: Canvas,
+    x: int,
+    y: int,
+    name: str,
+    colour: Colour,
+    second: Colour | None = None,
+    scale: int = 1,
+) -> bool:
+    """Draw an icon if there is one by that name.
+
+    ``second`` is for the quiet half of a two-colour icon, such as the glass of
+    the thermometer.
+    """
     rows = get_icon(name)
     if rows is None:
         return False
-    canvas.bitmap(x, y, rows, colour)
+    canvas.bitmap(x, y, scaled(rows, scale), colour, second)
     return True
 
 
@@ -151,13 +166,19 @@ def draw_bar(
     *,
     ticks: Iterable[tuple[float, Colour]] = (),
     pace: float | None = None,
+    hollow: bool = False,
 ) -> None:
     """Draw a bar filled from the left.
 
+    ``hollow`` draws only the outline, for "nothing left".
     ``ticks`` are levels to mark, as a share of the bar. ``pace`` is a white
     pin that stands proud of the bar, with a dark gap either side.
     """
     shape = canvas.pill if box.h >= 4 else canvas.fill
+    if hollow:
+        shape(box, colour)
+        canvas.fill(Box(box.x + 1, box.y + 1, box.w - 2, box.h - 2), BLACK)
+        return
     shape(box, theme.track)
     share = finite(fraction)
     lit = 0
@@ -232,8 +253,13 @@ def draw_graph(
     *,
     levels: Iterable[tuple[float, Colour]] = (),
     tip: Colour | None = None,
+    least: float | None = None,
 ) -> None:
-    """Draw history as a line over a dim area, with a bright last point."""
+    """Draw history as a line over a dim area, with a bright last point.
+
+    ``least`` is the smallest change worth the full height, in the value's own
+    unit. Without it, 1 % of the value counts.
+    """
     columns = squeeze(history, box.w)
     known = [value for value in columns if value is not None]
     if not known:
@@ -241,7 +267,7 @@ def draw_graph(
     low, high = min(known), max(known)
     span = high - low
     # A nearly flat line must look flat, not like noise blown up to full height.
-    least = max(abs(high), abs(low)) * 0.04 or 1.0
+    least = finite(least) or max(abs(high), abs(low)) * 0.01 or 1.0
     if span < least:
         middle = low / 2 + high / 2
         low, high, span = middle - least / 2, middle + least / 2, least

@@ -2,18 +2,19 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import math
 from typing import TYPE_CHECKING
 
 from ..canvas import Box
 from ..fonts import LARGE, MEDIUM, SMALL, XLARGE
+from ..icons import ICON_SIZE
 from ..model import WidgetKind
-from ..numbers import number
-from ..parts import draw_graph, draw_label, fit_value, has_graph
+from ..parts import draw_graph, draw_icon, draw_label, fit_value, has_graph
 from ..theme import BLACK
-from .base import Cell, Slot, widget
-from .frame import draw_value
-from .hero import hero_label
+from .base import Agreed, Cell, Slot, widget
+from .frame import draw_tile, draw_value
+from .hero import draw_limits, hero_note
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -32,41 +33,56 @@ def gauge(cell: Cell) -> None:
 
 
 def _tile(cell: Cell) -> None:
+    if cell.note:
+        draw_tile(cell)
+        return
     box, theme = cell.box, cell.theme
-    radius = min(box.w // 2, box.h - SMALL.height - 3)
-    top = box.y + (box.h - radius - SMALL.height - 3) // 2
-    dial = Box(box.x + box.w // 2 - radius, top, 2 * radius, radius)
+    label = cell.reading.label
+    draw_label(cell.canvas, box.x, box.y, box.w, label, theme.muted, centre=True)
+    rest = box.cut_top(SMALL.height, 3)[1]
+    radius = min(box.w // 2, rest.h)
+    middle = box.x + box.w // 2
+    top = rest.y + (rest.h - radius) // 2
+    dial = Box(middle - radius, top, 2 * radius, radius)
     _dial(cell, dial, 3)
     height, width = _room(cell, radius - 4)
-    middle = box.x + box.w // 2
-    draw_value(cell, Box(middle - width // 2, dial.bottom - height, width, height))
-    label = cell.reading.label
-    y = dial.bottom + 3
-    draw_label(cell.canvas, box.x, y, box.w, label, theme.muted, centre=True)
+    # The dial says what kind of number it is, so its size need not agree.
+    alone = replace(cell, agreed=Agreed())
+    draw_value(alone, Box(middle - width // 2, dial.bottom - height, width, height))
 
 
 def _hero(cell: Cell) -> None:
-    box = hero_label(cell)
+    fresh = replace(cell, reading=replace(cell.reading, stale_s=None))
+    box = hero_note(fresh)
     graph = has_graph(cell.reading.history) and box.h >= 46
     radius = min(box.w // 2, box.h - (9 if not graph else 17))
     left = box.x + box.w // 2 - radius
     spare = box.h - radius - 7 - (10 if graph else 0)
-    dial = Box(left, box.y + max(0, spare // 2), 2 * radius, radius)
+    # A little above the middle, where the eye expects the number.
+    dial = Box(left, box.y + max(0, spare // 2 - 3), 2 * radius, radius)
     thick = 6 if radius >= 26 else 5
     _dial(cell, dial, thick)
     height, width = _room(cell, radius - thick - 2)
     middle = dial.x + radius
     draw_value(cell, Box(middle - width // 2, dial.bottom - height, width, height))
-    if cell.range is not None:
-        low, high = cell.range
-        y = dial.bottom + 2
-        for limit, right in ((low, False), (high, True)):
-            shown = fit_value(number(limit), (SMALL,), radius - 2)
-            x = dial.right - shown.width if right else dial.x
-            shown.draw(cell.canvas, x, y, cell.theme.muted, cell.theme.muted)
-        if graph:
-            place = Box(box.x, box.bottom - 8, box.w, 8)
-            draw_graph(cell.canvas, place, cell.reading.history, cell.fill, cell.theme)
+    if graph:
+        place = Box(box.x, box.bottom - 8, box.w, 8)
+        history, theme = cell.reading.history, cell.theme
+        draw_graph(cell.canvas, place, history, cell.fill, theme, least=cell.least)
+    below = Box(dial.x, dial.bottom + 2, dial.w, SMALL.height)
+    if cell.note:
+        draw_label(
+            cell.canvas, below.x, below.y, below.w, cell.note, cell.theme.muted,
+            centre=True,
+        )  # fmt: skip
+    else:
+        draw_limits(cell, below)
+        y = below.y + 2
+        if not graph and y + ICON_SIZE <= box.bottom:
+            x = middle - ICON_SIZE // 2
+            draw_icon(
+                cell.canvas, x, y, cell.reading.icon, cell.symbol, cell.theme.muted
+            )
 
 
 def _room(cell: Cell, inner: int) -> tuple[int, int]:

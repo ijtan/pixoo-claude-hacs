@@ -16,7 +16,8 @@ Writes to ``preview/`` unless told otherwise with ``--out``:
     gif/NAME.gif         the burst, for pages that move
 
 A page in the JSON file is its type plus the fields of the matching class in
-``pixelkit/model.py``. See ``examples/pages.json``.
+``pixelkit/model.py``. See ``examples/pages.json``. A reading with ``warn`` and
+``critical`` but no ``severity`` is judged by its value.
 
 With ``--fixtures STATES.json`` a field may point at saved Home Assistant
 states instead of holding a value: ``{"$state": "sensor.x"}``,
@@ -144,7 +145,23 @@ def build(cls: type, data: dict[str, Any]) -> Any:
         )
     if "history" in out:
         out["history"] = tuple(out["history"])
+    if cls is model.Reading and "severity" not in out:
+        out["severity"] = judge(out)
     return cls(**out)
+
+
+def judge(reading: dict[str, Any]) -> model.Severity:
+    """Work out the severity the way the integration would, without its memory.
+
+    Only when both levels are given: their order tells which side is bad.
+    """
+    value, warn, critical = (reading.get(k) for k in ("value", "warn", "critical"))
+    if not all(isinstance(number, int | float) for number in (value, warn, critical)):
+        return model.Severity.OK
+    side = 1 if critical >= warn else -1
+    if side * value >= side * critical:
+        return model.Severity.CRITICAL
+    return model.Severity.WARN if side * value >= side * warn else model.Severity.OK
 
 
 def load_pages(

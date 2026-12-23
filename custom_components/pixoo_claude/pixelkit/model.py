@@ -145,6 +145,8 @@ class Style:
     animate: bool = True
     page_index: int = 0
     page_count: int = 1
+    show_dots: bool = False
+    """Show which page this is along the bottom edge."""
 
 
 @dataclass(frozen=True, slots=True)

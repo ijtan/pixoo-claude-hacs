@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import ROUND_HALF_UP, Decimal
 import math
 
 from .text import unit_text
@@ -37,6 +38,11 @@ _SCALED_UNITS = ("W", "Wh", "VA", "B", "B/s", "bit/s", "Hz", "g", "m", "Pa", "")
 """Units that take a k or M in front. Others keep the plain number."""
 _OBVIOUS = ("°", "%", "ppm", "PPM", "ppb", "PPB", "lx", "hPa", "HPA", "RPM", "dB")
 """Units that may go when the number needs the room: the label says enough."""
+_LONG = 3
+"""Units with more letters than this would be bigger than their number."""
+_KILO = {"kW": "W", "kWh": "Wh", "kVA": "VA", "kvar": "var", "MW": "kW", "MWh": "kWh"}
+"""Units that people read a thousand times smaller once they drop below one."""
+_CURRENCY = ("$", "€", "£")
 
 
 def finite(value: float | None) -> float | None:
@@ -51,7 +57,9 @@ def finite(value: float | None) -> float | None:
 
 
 def _plain(value: float, decimals: int) -> str:
-    text = f"{value:.{decimals}f}"
+    # Halves go away from zero, as people do it: 18.5 is 19 and -18.5 is -19.
+    step = Decimal(1).scaleb(-decimals)
+    text = f"{Decimal(repr(value)).quantize(step, ROUND_HALF_UP):f}"
     return text[1:] if text.startswith("-") and not text.strip("-0.") else text
 
 
@@ -64,34 +72,70 @@ def _auto_decimals(value: float) -> int:
     return 1 if abs(value * 10 - round(value * 10)) < 0.05 else 2
 
 
-def number(value: float | None, unit: str = "", precision: int | None = None) -> Ways:
+def smaller_unit(value: float | None, unit: str) -> tuple[float, str, bool]:
+    """Pick the scale for a value: (factor, unit, whether it changed).
+
+    Below 1 kW the answer is watts. The rule looks at the watts as they will be
+    written, so 999.6 W is "1.0 kW" and never "1000 W". It has no memory: the
+    same value always looks the same.
+    """
+    number = finite(value)
+    below = _KILO.get(unit.strip())
+    if number is None or below is None or abs(number) >= 1:
+        return 1.0, unit, False
+    if _plain(abs(number) * 1000, 0) == "1000":
+        return 1.0, unit, False
+    return 1000.0, below, True
+
+
+def number(
+    value: float | None,
+    unit: str = "",
+    precision: int | None = None,
+    *,
+    compact: bool = False,
+) -> Ways:
     """Ways to write a value.
 
     Without a wanted precision, decimals may go as long as two digits remain,
     because a bigger number says more from a distance than a third digit.
+    ``compact`` leaves out units that are longer than a small slot can carry.
     """
     value = finite(value)
     if value is None:
         return MISSING
+    if abs(value) < 10_000:
+        factor, unit, changed = smaller_unit(value, unit)
+        if changed:
+            value, precision = value * factor, 0
     unit = _brief(unit_text(unit))
+    if compact and len(unit) > _LONG:
+        unit = ""
     decimals = _auto_decimals(value) if precision is None else max(0, min(3, precision))
     scalable = unit in _SCALED_UNITS
     good: list[Parts] = []
     short: list[Parts] = []
 
     def add(to: list[Parts], digits: str, letters: str) -> None:
-        way = ((digits, letters),)
+        way: Parts = ((digits, letters),)
+        if unit in _CURRENCY:
+            # Money has its sign in front, and any k or M behind.
+            sign = "-" if digits.startswith("-") else ""
+            tail = letters.removesuffix(unit)
+            way = ((sign, unit), (digits.lstrip("-"), tail))
         if way not in good and way not in short:
             to.append(way)
 
     if abs(value) < 10_000:
-        for places in range(decimals, -1, -1):
-            digits = _plain(value, places)
-            enough = sum(c.isdigit() for c in digits.lstrip("-0.")) >= 2
-            keep = places == decimals or (precision is None and enough)
-            add(good if keep else short, digits, unit)
-            if unit in _OBVIOUS or len(unit) > 4:
-                add(good if keep else short, digits, "")
+        # A decimal goes before the unit does: 67 % says more than 67.4.
+        for letters in (unit, ""):
+            if letters != unit and unit not in _OBVIOUS and len(unit) <= 4:
+                continue
+            for places in range(decimals, -1, -1):
+                digits = _plain(value, places)
+                enough = sum(c.isdigit() for c in digits.lstrip("-0.")) >= 2
+                keep = places == decimals or (precision is None and enough)
+                add(good if keep else short, digits, letters)
     for size, prefix in _SCALES:
         if round(abs(value)) >= size:
             letters = prefix + unit if scalable else prefix
@@ -119,7 +163,7 @@ def percent(value: float) -> int:
         return 0
     if value >= 100:
         return 100
-    return min(99, max(1, round(value)))
+    return min(99, max(1, int(_plain(value, 0))))
 
 
 def duration(seconds: float | None) -> Ways:
@@ -145,6 +189,11 @@ def duration(seconds: float | None) -> Ways:
 def joined(parts: Parts) -> str:
     """Write it as plain text, such as "4h39m"."""
     return "".join(digits + letters for digits, letters in parts)
+
+
+def in_front(parts: Parts) -> bool:
+    """Whether the first part is a sign that belongs before the number."""
+    return parts[0][1] in _CURRENCY and not parts[0][0].strip("-")
 
 
 def coarse(seconds: float | None) -> str:

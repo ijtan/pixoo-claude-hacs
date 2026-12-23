@@ -1,0 +1,397 @@
+"""Rules that make a page look planned. Each one was broken once."""
+
+from __future__ import annotations
+
+import math
+
+from pixelkit import THEME_NAMES, icons, render
+from pixelkit.canvas import Box, Canvas, Mark
+from pixelkit.model import (
+    JobPage,
+    Layout,
+    Meter,
+    Page,
+    Reading,
+    SensorPage,
+    Severity,
+    Style,
+    UsagePage,
+    WidgetKind,
+)
+from pixelkit.pages import compose
+from pixelkit.parts import draw_graph
+from pixelkit.theme import get_theme
+from preview import judge
+import pytest
+
+DARK = get_theme("dark")
+CLOCK = Style(clock="16:42")
+LEFT = Style(clock="16:42", show_remaining=True)
+WARM = (20.0, 20.5, 21.0, 21.4)
+
+
+def marks(page: Page, style: Style = CLOCK) -> list[Mark]:
+    """Everything written on a page."""
+    return compose(page, style).marks
+
+
+def words(page: Page, style: Style = CLOCK) -> list[str]:
+    """Every text on a page."""
+    return [mark.what for mark in marks(page, style)]
+
+
+def numbers(page: Page, style: Style = CLOCK) -> list[Mark]:
+    """The numbers of a page below its header, without small print."""
+    return [
+        mark
+        for mark in marks(page, style)
+        if mark.what.strip("-.").isdigit() and mark.box.h >= 7 and mark.box.y > 6
+    ]
+
+
+def colours(canvas: Canvas, box: Box) -> set[tuple[int, int, int]]:
+    """All colours inside a box."""
+    return {
+        canvas.get(x, y)
+        for y in range(box.y, box.bottom)
+        for x in range(box.x, box.right)
+    }
+
+
+def sensors(*readings: Reading, layout: Layout = Layout.AUTO) -> SensorPage:
+    """A page with a title."""
+    return SensorPage("Home", readings, layout)
+
+
+# --- graphs ------------------------------------------------------------------
+
+
+def graph_rows(history: tuple[float, ...], least: float | None) -> int:
+    """How many rows the line of a graph covers."""
+    canvas = Canvas()
+    draw_graph(canvas, Box(2, 2, 60, 17), history, (255, 0, 0), DARK, least=least)
+    rows = [y for y in range(64) for x in range(64) if canvas.get(x, y) == (255, 0, 0)]
+    return max(rows) - min(rows) + 1
+
+
+def test_small_change_of_a_big_value_fills_the_graph() -> None:
+    """5 hPa is weather, although it is half a percent of the value."""
+    assert graph_rows((1008, 1010, 1013), 4.0) == 17
+
+
+def test_noise_stays_flat() -> None:
+    """A tenth of a degree must not look like a mountain."""
+    assert graph_rows((21.0, 21.1, 21.0), 1.0) <= 3
+    assert graph_rows((1000, 1001, 1000), None) <= 3
+
+
+def test_ends_of_a_graph_are_marked_as_lowest_and_highest() -> None:
+    """They stand below its two ends but are not the values there."""
+    page = sensors(Reading("a", "Attic", 21.4, unit="°C", history=(21, 18.5, 23.5, 21)))
+    pictures = [mark for mark in marks(page) if mark.what == "icon"]
+    assert [mark.colours[0] for mark in pictures] == [DARK.cool, DARK.warm]
+    assert {"18.5", "23.5"} <= set(words(page))
+
+
+def test_ends_use_the_unit_of_the_number() -> None:
+    """Watts under watts."""
+    page = sensors(Reading("a", "House", 0.53, unit="kW", history=(0.34, 0.9, 0.53)))
+    assert {"530", "340", "900"} <= set(words(page))
+
+
+# --- units -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("watts", [28, 530, 980])
+def test_below_a_kilowatt_the_number_keeps_its_size(watts: int) -> None:
+    """The house does not shrink when it crosses 1 kW."""
+    page = sensors(
+        Reading("a", "House", watts / 1000, unit="kW", history=(0.3, 0.9)),
+        Reading("b", "PC", 174, unit="W"),
+        Reading("c", "Server", 28, unit="W"),
+        layout=Layout.HERO,
+    )
+    house = next(mark for mark in numbers(page) if mark.what == str(watts))
+    assert (house.box.y, house.box.h) == (13, 14)
+    assert "W" in words(page)
+    assert "kW" not in words(page)
+
+
+def test_long_units_go_for_all_readings_alike() -> None:
+    """No "8UG/M3" next to a bare 14."""
+    page = sensors(
+        Reading("a", "PM2.5", 8, unit="µg/m³"),
+        Reading("b", "PM10", 14, unit="µg/m³"),
+        layout=Layout.GRID,
+    )
+    assert not [word for word in words(page) if "/" in word]
+
+
+def test_money_has_its_sign_in_front() -> None:
+    """$187, not 187$."""
+    found = words(sensors(Reading("a", "Stock", 187, unit="$")))
+    assert found.index("$") < found.index("187")
+
+
+# --- sizes and lines -----------------------------------------------------------
+
+
+MIXED = (
+    Reading("a", "Office", 26.3, unit="°C", history=WARM),
+    Reading("b", "Humidity", 58, unit="%"),
+    Reading("c", "Steps", 12873, maximum=15000),
+    Reading("d", "Oven", remaining_s=4320, value=40, unit="%", icon="oven"),
+)
+
+
+@pytest.mark.parametrize("count", [2, 3, 4])
+@pytest.mark.parametrize("layout", [Layout.ROWS, Layout.GRID])
+def test_numbers_side_by_side_have_one_size(layout: Layout, count: int) -> None:
+    """Sizes are agreed for the page, not for each cell."""
+    found = numbers(sensors(*MIXED[:count], layout=layout))
+    if layout is Layout.GRID and count == 3:
+        found = [mark for mark in found if mark.box.y > 34]  # the wide one is a row
+    assert len({mark.box.h for mark in found}) == 1
+
+
+@pytest.mark.parametrize(
+    "right",
+    [
+        Reading("b", "Window", text="open", icon="window"),
+        Reading("b", "Humidity", 48, unit="%"),
+        Reading("b", "Plain", 48),
+        Reading("b", "Old", 48, unit="%", stale_s=9000),
+        Reading("b", "Timer", remaining_s=1440, icon="oven"),
+    ],
+    ids=lambda reading: reading.label,
+)
+@pytest.mark.parametrize("count", [2, 3, 4])
+def test_neighbours_stand_on_one_line(right: Reading, count: int) -> None:
+    """Graph, bar, picture or nothing below: the values share a baseline."""
+    left = Reading("a", "Temp", 21, unit="°C", history=WARM)
+    readings = {2: (left, right), 3: (left, left, right), 4: (left, left, left, right)}
+    page = sensors(*readings[count], layout=Layout.GRID)
+    canvas = compose(page, CLOCK)
+    last = [
+        mark
+        for mark in canvas.marks
+        if mark.box.h >= 7
+        and mark.box.y > {2: 12, 3: 36, 4: 36}[count]
+        and mark.what in ("21", "48", "24", "OPEN")
+    ]
+    assert len(last) >= 2
+    assert len({mark.box.bottom for mark in last}) == 1
+
+
+def test_words_agree_on_a_size() -> None:
+    """CLOSED does not shrink next to OPEN. Both go below their labels."""
+    page = sensors(
+        Reading("a", "Front", text="closed", icon="door"),
+        Reading("b", "Garage", text="open", icon="door_open"),
+        Reading("c", "Window", text="tilted", icon="window"),
+    )
+    heights = {m.what: m.box.h for m in marks(page) if m.what != "icon"}
+    assert heights["CLOSED"] == heights["OPEN"] == heights["TILTED"] == 7
+    assert "WINDOW" in heights  # not "WINDO."
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        UsagePage("Claude", (Meter("Session", 38, 16_770),)),
+        sensors(Reading("a", "Attic", 21, unit="°C", history=WARM)),
+        sensors(Reading("a", "Disk", 73, unit="%", widget=WidgetKind.BAR)),
+        sensors(Reading("a", "Meter", 73, icon="bolt")),
+        sensors(Reading("a", "Pizza", remaining_s=754, value=63, unit="%")),
+        sensors(Reading("a", "Pizza", remaining_s=754)),
+        JobPage("Washer", "running", remaining_s=754, icon="washer"),
+    ],
+    ids=["usage", "graph", "bar", "number", "timer-bar", "timer", "job"],
+)
+def test_the_big_number_never_hops(page: Page) -> None:
+    """On each page with one value it stands at the same height."""
+    big = max(numbers(page), key=lambda mark: mark.box.h)
+    assert (big.box.y, big.box.h) == (13, 21)
+
+
+def test_two_rows_stand_like_two_meters() -> None:
+    """A climate page and a usage page put their numbers on the same rows."""
+    usage = UsagePage("Claude", (Meter("Session", 38, 900), Meter("Week", 62, 900)))
+    climate = sensors(
+        Reading("a", "Office", 26, unit="°C", history=WARM),
+        Reading("b", "Air", 58, unit="%"),
+    )
+    tops = [
+        [mark.box.y for mark in numbers(page) if mark.box.h == 14]
+        for page in (usage, climate)
+    ]
+    assert tops[0] == tops[1] == [13, 40]
+
+
+# --- usage -------------------------------------------------------------------
+
+
+def four(*used: float) -> UsagePage:
+    """Two brands with two meters each."""
+    names = (("Session", "claude"), ("Week", "claude"), ("5 hours", "codex"))
+    return UsagePage(
+        "AI",
+        tuple(
+            Meter(label, value, 2_400, brand=brand)
+            for (label, brand), value in zip(
+                (*names, ("Week", "codex")), used, strict=True
+            )
+        ),
+    )
+
+
+@pytest.mark.parametrize("used", [0, 7, 62, 100])
+@pytest.mark.parametrize("style", [CLOCK, LEFT])
+def test_no_meter_loses_its_name(used: float, style: Style) -> None:
+    """Whatever the number, the label stays."""
+    found = words(four(used, used, used, used), style)
+    assert sorted(set(found) & {"SESSION", "WEEK", "5 HOURS"}) == [
+        "5 HOURS", "SESSION", "WEEK",
+    ]  # fmt: skip
+    assert found.count("WEEK") == 2
+
+
+def test_brands_get_a_column_each() -> None:
+    """Meters of one brand stand below each other, also when they come mixed."""
+    page = four(38, 62, 12, 45)
+    a, b, c, d = page.meters
+    for order in ((a, b, c, d), (a, c, b, d)):
+        where = {
+            (mark.what, mark.box.x < 32)
+            for mark in marks(UsagePage("AI", order))
+            if mark.what in ("38", "62", "12", "45")
+        }
+        assert where == {("38", True), ("62", True), ("12", False), ("45", False)}
+
+
+def bar(style: Style) -> set[tuple[int, int, int]]:
+    """Colours in the middle of the first bar of a page with a used-up meter."""
+    page = UsagePage("Claude", (Meter("Session", 100, 4_350), Meter("Week", 5, 900)))
+    return colours(compose(page, style), Box(4, 31, 56, 3))
+
+
+def test_used_up_looks_empty_when_the_page_shows_what_is_left() -> None:
+    """A full bar would mean "all left" right above one that means just that."""
+    page = UsagePage("Claude", (Meter("Session", 100, 4_350), Meter("Week", 5, 900)))
+    assert bar(LEFT) == {(0, 0, 0)}
+    assert bar(CLOCK) == {DARK.critical}
+    assert "OUT" in words(page, LEFT)
+    assert "FULL" in words(page)
+    assert "FULL" not in words(page, LEFT)
+
+
+def test_an_old_value_is_not_called_full() -> None:
+    """Its age is what matters."""
+    page = UsagePage(
+        "Claude", (Meter("Session", 100, stale_s=11_000), Meter("Week", None))
+    )
+    assert "3H AGO" in words(page)
+    assert not {"FULL", "OUT"} & set(words(page))
+
+
+# --- calm and alarm ------------------------------------------------------------
+
+
+def test_calm_rows_carry_no_alarm_colours() -> None:
+    """One quiet tick at most."""
+    row = Reading("a", "NAS", 44, unit="°C", maximum=60, warn=48, critical=55)
+    canvas = compose(sensors(row, row, row, row, layout=Layout.ROWS), CLOCK)
+    assert not colours(canvas, Box(0, 0, 64, 64)) & {DARK.warn, DARK.critical}
+
+
+def test_an_alert_arrives_lit() -> None:
+    """The first picture is the bright one, and the critter stands still."""
+    meter = Meter("Session", 91, 900, severity=Severity.CRITICAL)
+    result = render(UsagePage("Claude", (meter,)), CLOCK)
+    lit, low, *_ = [frame.tobytes() for frame in result.burst]
+    assert lit == result.still.tobytes() != low
+
+
+@pytest.mark.parametrize("name", THEME_NAMES)
+def test_calm_colours_are_far_from_the_alarm_colours(name: str) -> None:
+    """Measured in OKLab, where 2 is just visible side by side."""
+    theme = get_theme(name)
+    tints = [theme.tint(accent) for accent in ("blue", "cyan", "green")]
+    for calm in (theme.ok, theme.accent, theme.title, *filter(None, tints)):
+        assert distance(calm, theme.warn) > 10
+        assert distance(calm, theme.critical) > 10
+    assert distance(theme.warn, theme.critical) > 15
+    assert distance(theme.ok, theme.ink) > 10
+    assert distance(theme.brand("claude"), theme.warn) > 8
+
+
+def distance(a: tuple[int, int, int], b: tuple[int, int, int]) -> float:
+    """Difference between two colours as people see it."""
+    return 100 * math.dist(oklab(a), oklab(b))
+
+
+def oklab(colour: tuple[int, int, int]) -> tuple[float, float, float]:
+    """Convert from sRGB (https://bottosson.github.io/posts/oklab/)."""
+    r, g, b = (
+        v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+        for v in (part / 255 for part in colour)
+    )
+    x = (0.4122214708 * r + 0.5363325363 * g + 0.0514459945 * b) ** (1 / 3)
+    y = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3)
+    z = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b) ** (1 / 3)
+    return (
+        0.2104542553 * x + 0.7936177850 * y - 0.0040720468 * z,
+        1.9779984951 * x - 2.4285922050 * y + 0.4505937099 * z,
+        0.0259040371 * x + 0.7827717662 * y - 0.8086757660 * z,
+    )
+
+
+# --- jobs, dots, icons ----------------------------------------------------------
+
+
+@pytest.mark.parametrize("remaining", [None, 5_400])
+@pytest.mark.parametrize("end", ["", "17:32"])
+def test_a_job_never_says_twice_that_it_runs(remaining: float | None, end: str) -> None:
+    """And not at all when the time left says so."""
+    page = JobPage("Dishwasher", "running", None, remaining, end, icon="dish")
+    found = words(page)
+    assert found.count("RUNNING") == (0 if remaining else 1)
+    assert ("ENDS" in found) == bool(end)
+    big = max(m.box.w for m in marks(page) if m.what == "icon")
+    assert big >= 16
+
+
+def test_page_line_is_off_unless_wanted() -> None:
+    """When it is on, it only uses the last row."""
+    page = UsagePage("Claude", (Meter("Session", 38, 900), Meter("Week", 62, 900)))
+    plain = compose(page, Style(page_index=1, page_count=4)).image
+    wanted = compose(page, Style(page_index=1, page_count=4, show_dots=True)).image
+    assert plain.crop((0, 63, 64, 64)).getbbox() is None
+    assert wanted.crop((0, 63, 64, 64)).getbbox() is not None
+    assert plain.crop((0, 0, 64, 63)).tobytes() == wanted.crop((0, 0, 64, 63)).tobytes()
+
+
+def test_icons_use_two_colours_at_most() -> None:
+    """'#' for the reading's colour, 'o' for the quiet part."""
+    for name, rows in icons.ICONS.items():
+        assert set("".join(rows)) <= {"#", "o", "."}, name
+        assert "#" in "".join(rows), name
+
+
+@pytest.mark.parametrize(
+    ("value", "warn", "critical", "wanted"),
+    [
+        (50, 60, 80, Severity.OK),
+        (60, 60, 80, Severity.WARN),
+        (81, 60, 80, Severity.CRITICAL),
+        (15, 20, 10, Severity.WARN),
+        (9, 20, 10, Severity.CRITICAL),
+        (9, 20, None, Severity.OK),
+    ],
+)
+def test_preview_judges_a_reading(
+    value: float, warn: float, critical: float | None, wanted: Severity
+) -> None:
+    """The order of the levels tells which side is bad."""
+    reading = {"value": value, "warn": warn, "critical": critical}
+    assert judge(reading) is wanted

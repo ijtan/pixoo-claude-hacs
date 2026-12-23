@@ -6,19 +6,21 @@ from dataclasses import dataclass
 from itertools import groupby
 from typing import TYPE_CHECKING
 
-from ..canvas import SAFE, Box
-from ..fonts import HUGE, LARGE, MEDIUM, SMALL, XLARGE
+from ..canvas import SAFE, SIZE, Box
+from ..fonts import HUGE, LARGE, MEDIUM, SMALL, WORD, XLARGE
 from ..model import Severity
 from ..numbers import MISSING, Ways, age, coarse, duration, finite, percent
-from ..parts import draw_bar, draw_icon, draw_label, fit_value
+from ..parts import draw_bar, draw_label, fit_value
 from ..text import fit, label_text
 from .chrome import (
+    BLINK,
     BODY,
     CLOSING,
-    HOP,
+    WALK,
     draw_brand,
     draw_corners,
     draw_header,
+    is_lit,
 )
 
 if TYPE_CHECKING:
@@ -47,6 +49,12 @@ class _Face:
     fill: Colour
     side: Colour
     """Colour of the time or note."""
+    word: str = ""
+    """What to call it when it is used up."""
+    hollow: bool = False
+    """Nothing left: draw the outline of the bar only."""
+    left: bool = False
+    """The number is what remains, not what was used."""
 
 
 def _face(meter: Meter, style: Style, theme: Theme, lit: bool) -> _Face:
@@ -61,7 +69,7 @@ def _face(meter: Meter, style: Style, theme: Theme, lit: bool) -> _Face:
             None, None, False, theme.muted, theme.muted, theme.muted,
         )  # fmt: skip
     whole = percent(used)
-    full = whole >= 100
+    full = whole >= 100 and old is None
     shown = 100 - whole if style.show_remaining else whole
     pace = finite(meter.pace)
     due = None
@@ -74,7 +82,7 @@ def _face(meter: Meter, style: Style, theme: Theme, lit: bool) -> _Face:
     if old is not None:
         ink, fill, due = theme.muted, theme.faded, None
     elif severity >= Severity.CRITICAL and not lit:
-        fill = theme.track
+        fill = theme.off(fill)
     time: Ways | None = None
     if old is not None:
         note, brief = age(old).upper(), coarse(old)
@@ -92,13 +100,16 @@ def _face(meter: Meter, style: Style, theme: Theme, lit: bool) -> _Face:
         time=time,
         note=note,
         brief=brief,
-        # A full bar means "all used", also when the page counts down to zero.
-        share=1.0 if full else shown / 100,
+        # A full bar means "all used" on one page and "all left" on the other.
+        share=shown / 100,
         pace=due,
         full=full,
         ink=ink,
         fill=fill,
         side=side,
+        word="OUT" if style.show_remaining else "FULL",
+        hollow=full and style.show_remaining,
+        left=style.show_remaining,
     )
 
 
@@ -108,10 +119,10 @@ def frames(page: UsagePage) -> int:
     if page.highlight:
         return len(CLOSING)
     if any(_alarming(meter) for meter in meters):
-        return 3
+        return BLINK
     brands = [page.brand, *(meter.brand for meter in meters)]
     alive = any(finite(m.used) is not None and m.stale_s is None for m in meters)
-    return len(HOP) if alive and "claude" in map(str.lower, brands) else 0
+    return len(WALK) if alive and "claude" in map(str.lower, brands) else 0
 
 
 def _alarming(meter: Meter) -> bool:
@@ -127,8 +138,10 @@ def draw(
     canvas: Canvas, page: UsagePage, style: Style, theme: Theme, phase: int | None
 ) -> None:
     """Draw the page, or one frame of its burst."""
-    lit = phase is None or page.highlight or phase % 2 == 1
-    lift = 0 if phase is None else HOP[phase % 2]
+    lit = page.highlight or is_lit(phase)
+    # It stands still during an alert: cheerful steps would not suit it.
+    calm = not page.highlight and not any(map(_alarming, page.meters[:4]))
+    step = WALK[phase] if phase is not None and calm else (0, 0)
     faces = [_face(meter, style, theme, lit) for meter in page.meters[:4]]
     brands = [meter.brand.lower() for meter in page.meters[:4]]
     if not faces:
@@ -137,18 +150,20 @@ def draw(
         return
     if len(faces) == 1:
         title = page.meters[0].label or page.title
-        draw_header(canvas, style, theme, title, brand=page.brand, lift=lift)
+        draw_header(canvas, style, theme, title, brand=page.brand, step=step)
         _single(canvas, BODY, faces[0], theme)
-    elif len(faces) == 4 or (len(set(brands)) > 1 and len(faces) > 2):
-        _groups(canvas, faces, brands, theme, lift)
+    elif len(set(brands)) > 1 and len(faces) > 2:
+        if not _brand_columns(canvas, faces, brands, theme, step):
+            _groups(canvas, faces, brands, theme, step)
     else:
-        draw_header(canvas, style, theme, page.title, brand=page.brand, lift=lift)
-        if len(faces) == 2:
+        draw_header(canvas, style, theme, page.title, brand=page.brand, step=step)
+        if len(faces) == 4:
+            _square(canvas, BODY, [faces[::2], faces[1::2]], theme)
+        elif len(faces) == 2:
             for box, face in zip(BODY.rows(2, 5), faces, strict=True):
                 _half(canvas, box, face, theme)
         else:
-            for box, face in zip(BODY.rows(3, 4), faces, strict=True):
-                _line(canvas, box, face, theme)
+            _three(canvas, faces, theme)
     if page.highlight and phase is not None:
         draw_corners(canvas, theme.brand(page.brand), CLOSING[phase])
 
@@ -160,11 +175,18 @@ def _single(canvas: Canvas, box: Box, face: _Face, theme: Theme) -> None:
     ways = face.time if face.full and face.time else face.number
     value = fit_value(ways, (HUGE, XLARGE, LARGE, MEDIUM), top.w)
     x = top.x + (top.w - value.width) // 2
+    y = top.y + (top.h - value.height) // 2
+    if face.left and not face.full and value.font is HUGE:
+        # The one page with room to say which way the number counts.
+        extra = SMALL.width("LEFT") - WORD.width("%")
+        x -= extra // 2
+        at = x + value.width - WORD.width("%")
+        canvas.text(at, y + value.height - 5, "LEFT", SMALL, theme.muted)
     unit = face.ink if face.full else theme.muted
-    value.draw(canvas, x, top.y + (top.h - value.height) // 2, face.ink, unit)
-    draw_bar(canvas, bar, face.share, face.fill, theme, pace=face.pace)
+    value.draw(canvas, x, y, face.ink, unit)
+    _bar(canvas, bar, face, theme)
     if face.full:
-        canvas.centred(foot, foot.y + 1, "FULL", MEDIUM, face.ink)
+        canvas.centred(foot, foot.y + 1, face.word, MEDIUM, face.ink)
     elif face.time:
         time = fit_value(face.time, (LARGE, MEDIUM, SMALL), foot.w)
         x = foot.x + (foot.w - time.width) // 2
@@ -176,77 +198,153 @@ def _single(canvas: Canvas, box: Box, face: _Face, theme: Theme) -> None:
 
 def _half(canvas: Canvas, box: Box, face: _Face, theme: Theme) -> None:
     """Draw one of two meters: words left, number right, bar below."""
-    if face.full:
-        _half_full(canvas, box, face, theme)
-        return
     line, rest = box.cut_top(XLARGE.height, 3)
-    # The number leaves room for the label.
+    # When it is used up, the wait is the message and takes the number's place.
+    waits = face.full and face.time is not None
     label_width = min(SMALL.width(face.label), 34)
-    fonts = (XLARGE, LARGE, MEDIUM)
-    value = fit_value(face.number, fonts, line.w - label_width - 4)
+    room = line.w - label_width - (3 if waits else 4)
+    ways = face.time if waits and face.time else face.number
+    value = fit_value(ways, (XLARGE, LARGE, MEDIUM), room)
     y = line.bottom - value.height
-    value.draw(canvas, line.right - value.width, y, face.ink, theme.muted)
+    unit = face.ink if waits else theme.muted
+    value.draw(canvas, line.right - value.width, y, face.ink, unit)
     left = line.w - value.width - 3
     draw_label(canvas, line.x, line.y, left, face.label, theme.muted)
-    if face.time:
+    if face.full:
+        text, font = fit(face.word, (MEDIUM, SMALL), left)
+        canvas.text(line.x, line.bottom - font.height, text, font, face.ink)
+    elif face.time:
         time = fit_value(face.time, (MEDIUM, SMALL), left)
         time.draw(canvas, line.x, line.bottom - time.height, theme.ink, face.side)
     elif face.note:
         text, font = fit(face.note, (MEDIUM, SMALL), left)
         canvas.text(line.x, line.bottom - font.height, text, font, face.side)
-    draw_bar(
-        canvas,
-        Box(rest.x, rest.y, rest.w, 5),
-        face.share,
-        face.fill,
-        theme,
-        pace=face.pace,
-    )
+    _bar(canvas, Box(rest.x, rest.y, rest.w, 5), face, theme)
 
 
-def _half_full(canvas: Canvas, box: Box, face: _Face, theme: Theme) -> None:
-    """Draw a used-up meter, where the wait is the message."""
-    head, rest = box.cut_top(SMALL.height, 2)
-    word = "FULL"
-    canvas.rightward(head.right, head.y, word, SMALL, face.ink)
-    room = head.w - SMALL.width(word) - 4
-    draw_label(canvas, head.x, head.y, room, face.label, theme.muted)
-    line, bar = rest.cut_top(LARGE.height, 2)
-    if face.time:
-        draw_icon(canvas, line.x, line.y + 1, "timer", face.ink)
-        value = fit_value(face.time, (LARGE, MEDIUM), line.w - 12)
-        value.draw(canvas, line.right - value.width, line.y, face.ink, face.ink)
-    elif face.note:
-        text, font = fit(face.note, (MEDIUM, SMALL), line.w)
-        canvas.rightward(line.right, line.y + 1, text, font, face.ink)
-    draw_bar(canvas, bar, 1.0, face.fill, theme)
+def _three(canvas: Canvas, faces: list[_Face], theme: Theme) -> None:
+    """Draw three meters as a table: label over bar and time, then the number."""
+    boxes = BODY.rows(3, 5)
+    values = []
+    for face in faces:
+        waits = face.full and face.time is not None
+        ways = face.time if waits and face.time else face.number
+        values.append((fit_value(ways, (LARGE, MEDIUM), 27), waits))
+    asides = [face.word if face.full else face.brief for face in faces]
+    # Columns as wide as the widest entry, so that all three bars are equal.
+    left = BODY.w - max(value.width for value, _ in values) - 4
+    aside = max(map(SMALL.width, asides))
+    length = left - (aside + 3 if aside else 0)
+    for box, face, (value, waits), text in zip(
+        boxes, faces, values, asides, strict=True
+    ):
+        x, y = BODY.right - value.width, box.y + 1 + LARGE.height - value.height
+        value.draw(canvas, x, y, face.ink, face.ink if waits else theme.muted)
+        draw_label(canvas, box.x, box.y, left, face.label, theme.muted)
+        foot = Box(box.x, box.y + 7, length, 5)
+        if text:
+            ink = face.ink if face.full else face.side
+            canvas.rightward(box.x + left, foot.y, text, SMALL, ink)
+        _bar(canvas, foot, face, theme)
 
 
 def _line(canvas: Canvas, box: Box, face: _Face, theme: Theme) -> None:
     """Draw a compact meter: label and number, then bar and time."""
     side = 19
     y = box.y + (box.h - 13) // 2
-    text = "FULL" if face.full else ""
-    if text:
-        canvas.rightward(box.right, y, text, MEDIUM, face.ink)
-        used = MEDIUM.width(text)
-    else:
-        value = fit_value(face.number, (MEDIUM,), side)
-        value.draw(canvas, box.right - value.width, y, face.ink, theme.muted)
-        used = value.width
-    draw_label(canvas, box.x, y + 1, box.w - used - 3, face.label, theme.muted)
     foot = Box(box.x, y + 8, box.w, 5)
-    brief = face.brief or ""
+    waits = face.full and face.time is not None
+    ways = face.time if waits and face.time else face.number
+    value = fit_value(ways, (MEDIUM, SMALL), side)
+    unit = face.ink if waits else theme.muted
+    top = y + MEDIUM.height - value.height
+    value.draw(canvas, box.right - value.width, top, face.ink, unit)
+    left = box.w - value.width - 3
+    draw_label(canvas, box.x, y + 1, left, face.label, theme.muted)
+    brief, ink = (face.word, face.ink) if face.full else (face.brief, face.side)
     if brief:
-        canvas.rightward(foot.right, foot.y, brief, SMALL, face.side)
+        canvas.rightward(foot.right, foot.y, brief, SMALL, ink)
+    _bar(canvas, Box(foot.x, foot.y, foot.w - side - 1, 4), face, theme)
+
+
+def _block(canvas: Canvas, box: Box, face: _Face, theme: Theme) -> None:
+    """Draw a meter in half the width: label, number with its time, bar.
+
+    The time stands right above the end of its own bar, so there is no doubt
+    which meter it belongs to.
+    """
+    draw_label(canvas, box.x, box.y, box.w, face.label, theme.muted)
+    line = Box(box.x, box.y + 7, box.w, LARGE.height)
+    if face.full and face.time:
+        value = fit_value(face.time, (LARGE, MEDIUM), line.w)
+        value.draw(canvas, line.x, line.bottom - value.height, face.ink, face.ink)
+        room = line.w - value.width - 3
+        if SMALL.width(face.word) <= room:
+            y = line.bottom - SMALL.height
+            canvas.rightward(line.right, y, face.word, SMALL, face.ink)
+    else:
+        brief = face.brief
+        side = SMALL.width(brief)
+        value = fit_value(face.number, (LARGE,), line.w)
+        if side and value.width + 3 + side > line.w:
+            # The bar already says "percent", nothing else says the time.
+            bare = tuple(((digits, ""),) for ((digits, _),) in face.number.good)
+            value = fit_value(Ways(bare), (LARGE,), line.w)
+        if value.width + 3 + side > line.w and brief.endswith("m"):
+            # Two digits next to "40m" would read as one number.
+            brief, side = "<1h", SMALL.width("<1h")
+        value.draw(canvas, line.x, line.y, face.ink, theme.muted)
+        if value.width + 3 + side <= line.w:
+            y = line.bottom - SMALL.height
+            canvas.rightward(line.right, y, brief, SMALL, face.side)
+    _bar(canvas, Box(box.x, line.bottom + 2, box.w, 4), face, theme)
+
+
+def _bar(canvas: Canvas, box: Box, face: _Face, theme: Theme) -> None:
     draw_bar(
-        canvas, Box(foot.x, foot.y, foot.w - side, 4), face.share, face.fill, theme,
-        pace=face.pace,
-    )  # fmt: skip
+        canvas, box, face.share, face.fill, theme, pace=face.pace, hollow=face.hollow
+    )
+
+
+def _square(
+    canvas: Canvas, body: Box, columns: list[list[_Face]], theme: Theme
+) -> None:
+    """Draw meters in two columns with a thin line between them."""
+    width, height = 28, 23
+    for side, faces in zip((body.x, body.right - width), columns, strict=True):
+        for index, face in enumerate(faces):
+            y = body.y + index * (body.h - height)
+            _block(canvas, Box(side, y, width, height), face, theme)
+    canvas.fill(Box(SIZE // 2 - 1, body.y, 1, body.h), theme.track)
+
+
+def _brand_columns(
+    canvas: Canvas,
+    faces: list[_Face],
+    brands: list[str],
+    theme: Theme,
+    step: tuple[int, int],
+) -> bool:
+    """Draw one column per brand, below its picture. False if they do not fit."""
+    names = list(dict.fromkeys(brands))
+    columns = [
+        [face for face, brand in zip(faces, brands, strict=True) if brand == name]
+        for name in names
+    ]
+    if len(names) != 2 or max(map(len, columns)) > 2:
+        return False
+    _square(canvas, BODY, columns, theme)
+    for name, x in zip(names, (BODY.x + 9, BODY.right - 18), strict=True):
+        draw_brand(canvas, x, SAFE.y, name, theme, step)
+    return True
 
 
 def _groups(
-    canvas: Canvas, faces: list[_Face], brands: list[str], theme: Theme, lift: int
+    canvas: Canvas,
+    faces: list[_Face],
+    brands: list[str],
+    theme: Theme,
+    step: tuple[int, int],
 ) -> None:
     """Up to four compact meters, with each brand's picture beside its own."""
     boxes = SAFE.rows(len(faces), 2)
@@ -255,7 +353,7 @@ def _groups(
         count = len(list(members))
         first, last = boxes[index], boxes[index + count - 1]
         middle = first.y + (last.bottom - first.y - 8) // 2
-        draw_brand(canvas, first.x, middle, brand, theme, lift)
+        draw_brand(canvas, first.x, middle, brand, theme, step)
         for offset in range(count):
             box = boxes[index + offset]
             _line(canvas, box.cut_left(10, 4)[1], faces[index + offset], theme)

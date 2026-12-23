@@ -45,7 +45,8 @@ def problems(canvas: Canvas) -> list[str]:
                 owner[x, y] = name
         # Whatever was drawn later must not have touched a letter, nor the
         # columns right beside it.
-        if any(pixel(x, y) != mark.colour for x, y in mark.pixels):
+        inks = zip(mark.pixels, mark.colours, strict=True)
+        if any(pixel(x, y) != ink for (x, y), ink in inks):
             found.append(f"{name} was painted over")
         lit = set(mark.pixels)
         touching = {

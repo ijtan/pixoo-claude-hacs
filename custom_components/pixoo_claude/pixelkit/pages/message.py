@@ -10,6 +10,7 @@ from ..fonts import MEDIUM, SMALL, WORD
 from ..icons import ICON_SIZE, get_icon, scaled
 from ..model import Severity
 from ..text import clean, wrap
+from .chrome import BLINK, is_lit
 
 if TYPE_CHECKING:
     from ..canvas import Canvas
@@ -83,16 +84,15 @@ def _plan(title: str, text: str, picture: int) -> tuple[int, _Block, _Block]:
 
 def frames(page: MessagePage) -> int:
     """How many moving frames this page wants before the still."""
-    return 3 if page.severity > Severity.OK else 0
+    return BLINK if page.severity > Severity.OK else 0
 
 
 def draw(
     canvas: Canvas, page: MessagePage, style: Style, theme: Theme, phase: int | None
 ) -> None:
     """Draw the page, or one frame of its burst."""
-    lit = phase is None or phase % 2 == 1
     tint = theme.accent if page.severity == Severity.OK else theme.status(page.severity)
-    edge = tint if lit else theme.track
+    edge = tint if is_lit(phase) else theme.off(tint)
     canvas.fill(Box(0, 0, SIZE, 2), edge)
     canvas.fill(Box(0, SIZE - 2, SIZE, 2), edge)
 
@@ -106,9 +106,9 @@ def draw(
     y = _INNER.y + (_INNER.h - sum(parts) - _GAP * (len(parts) - 1)) // 2
     if icon is not None and size:
         x = _INNER.x + (_INNER.w - size) // 2
-        canvas.bitmap(x, y, scaled(icon, 2), tint)
+        canvas.bitmap(x, y, scaled(icon, 2), tint, theme.muted)
         y += size + _GAP
-    for block, ink in ((head, theme.ink), (body, theme.muted)):
+    for block, ink in ((head, tint), (body, theme.ink)):
         for index, line in enumerate(block.lines):
             canvas.centred(_INNER, y + index * block.step, line, block.font, ink)
         if block.lines:

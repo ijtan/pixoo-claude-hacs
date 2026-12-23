@@ -10,6 +10,7 @@ from ..fonts import SMALL
 from ..icons import ICON_SIZE
 from ..parts import draw_icon, draw_label, has_icon
 from ..text import label_text
+from ..theme import BLACK
 
 if TYPE_CHECKING:
     from ..canvas import Canvas
@@ -24,19 +25,32 @@ BODY = Box(SAFE.x, SAFE.y + HEADER + HEADER_GAP, SAFE.w, SAFE.h - HEADER - HEADE
 _TEXT_DROP = 1
 _BRAND_ICONS = {"codex": "prompt"}
 
-HOP = (-2, 0, -2)
-"""Critter height in each moving frame. It lands for the still."""
+WALK = ((-8, 0), (-5, -1), (-2, 0), (0, -1))
+"""Where the critter is in each moving frame: it walks in and stops."""
+BLINK = 4
+"""Moving frames of an alert: lit, low, lit, low. Then the still."""
+
+
+def is_lit(phase: int | None) -> bool:
+    """Whether a blinking part is at full brightness in this frame."""
+    return phase is None or phase % 2 == 0
 
 
 def draw_brand(
-    canvas: Canvas, x: int, y: int, brand: str, theme: Theme, lift: int = 0
+    canvas: Canvas,
+    x: int,
+    y: int,
+    brand: str,
+    theme: Theme,
+    step: tuple[int, int] = (0, 0),
 ) -> int:
     """Draw the picture that stands for a brand. Returns its width."""
     if brand.lower() == "claude":
-        draw_critter(canvas, x, y + lift)
+        draw_critter(canvas, x + step[0], y + step[1])
         return CRITTER_WIDTH
     icon = brand.lower() if has_icon(brand.lower()) else "gauge"
-    draw_icon(canvas, x, y, _BRAND_ICONS.get(brand.lower(), icon), theme.brand(brand))
+    icon = _BRAND_ICONS.get(brand.lower(), icon)
+    draw_icon(canvas, x, y, icon, theme.brand(brand), theme.muted)
     return ICON_SIZE
 
 
@@ -49,34 +63,50 @@ def draw_header(
     brand: str = "",
     icon: str = "none",
     tint: Colour | None = None,
-    lift: int = 0,
+    step: tuple[int, int] = (0, 0),
+    spare: bool = False,
 ) -> None:
-    """Draw picture, title and clock along the top."""
+    """Draw picture, title and clock along the top.
+
+    A ``spare`` picture is left out when title and clock need its room.
+    """
     x, right = SAFE.x, SAFE.right
     y = SAFE.y + _TEXT_DROP
     picture = ICON_SIZE + 3 if brand or has_icon(icon) else 0
     clock = label_text(style.clock)
+    needed = SMALL.width(label_text(title)) + (SMALL.width(clock) + 4 if clock else 0)
+    if spare and picture + needed > right - x:
+        icon, picture = "none", 0
     # A whole title matters more than the clock.
     room = right - x - picture - SMALL.width(clock) - 4
     if clock and SMALL.width(label_text(title)) <= room:
-        canvas.rightward(right, y, clock, SMALL, theme.muted)
+        canvas.rightward(right, y, clock, SMALL, theme.ink)
         right -= SMALL.width(clock) + 4
     if brand:
-        x += draw_brand(canvas, x, SAFE.y, brand, theme, lift) + 3
-    elif draw_icon(canvas, x, SAFE.y, icon, tint or theme.accent):
+        x += draw_brand(canvas, x, SAFE.y, brand, theme, step) + 3
+    elif draw_icon(canvas, x, SAFE.y, icon, tint or theme.accent, theme.muted):
         x += ICON_SIZE + 3
-    draw_label(canvas, x, y, right - x, title, theme.title)
+    ink = theme.brand(brand) if brand else theme.title
+    draw_label(canvas, x, y, right - x, title, ink)
 
 
 def draw_dots(canvas: Canvas, style: Style, theme: Theme) -> None:
-    """Show which page this is, on the very last row."""
+    """Show which page this is: a line along the bottom edge, one part per page.
+
+    A full-width line reads as the panel's own edge. Loose dots there look like
+    the top of something that was cut off.
+    """
     count = style.page_count
-    if not 1 < count <= 12:
+    if not style.show_dots or not 1 < count <= 12:
         return
-    x = (SIZE - (4 * count - 2)) // 2
-    for index in range(count):
+    y = SIZE - 1
+    for index, part in enumerate(Box(0, y, SIZE, 1).columns(count, 2)):
         colour = theme.muted if index == style.page_index % count else theme.track
-        canvas.fill(Box(x + 4 * index, SIZE - 1, 2, 1), colour)
+        for x in range(part.x, part.right):
+            # A pace pin may end right above: leave it some air.
+            near = range(max(0, x - 1), min(SIZE, x + 2))
+            if all(canvas.get(at, y - 1) == BLACK for at in near):
+                canvas.put(x, y, colour)
 
 
 def draw_corners(canvas: Canvas, colour: Colour, length: int) -> None:

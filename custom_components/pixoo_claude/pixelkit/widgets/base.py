@@ -12,19 +12,17 @@ does not list, its ``fallback`` is used, and the number widget fits everywhere.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from ..model import Severity, WidgetKind
-from ..numbers import age, finite, number
+from ..numbers import Ways, age, finite, number, smaller_unit
 from ..text import clean
-from ..theme import ACCENTS
 
 if TYPE_CHECKING:
     from ..canvas import Box, Canvas
     from ..model import Reading
-    from ..numbers import Ways
     from ..theme import Colour, Theme
 
 
@@ -54,6 +52,38 @@ class Slot(StrEnum):
         return cls.TILE if box.h >= SMALL_SLOT else cls.CHIP
 
 
+_LEAST = {"hPa": 4.0, "mbar": 4.0, "°C": 1.0, "°F": 2.0, "%": 2.0}
+"""Smallest change that fills a graph from bottom to top, by unit."""
+_ALARM_COLOURS = ("amber", "red", "orange")
+"""Fine for a picture. As a bar they would claim that something is wrong."""
+
+
+@dataclass(slots=True)
+class Agreed:
+    """Sizes that cells of one kind share, so that a page looks planned.
+
+    A page first draws its cells unseen. Each lowers these limits to what fits
+    it, and the second drawing uses the smallest for all.
+    """
+
+    digits: int = 99
+    word: int = 99
+    label: int = 99
+    """Tallest font for numbers, for words and for labels."""
+    icons: bool = True
+    """Whether every tall row has a picture and room for it."""
+    foot: bool = False
+    """Whether any tile has something below its value."""
+    stacked: bool = False
+    """Whether a page of words puts them under their labels to keep them big."""
+    numbers: bool = False
+    """Whether any of them shows a number, not a word."""
+
+    def settle(self) -> None:
+        """Forget the sizes, but keep what is known about pictures and feet."""
+        self.digits = self.word = self.label = 99
+
+
 @dataclass(frozen=True, slots=True)
 class Cell:
     """Everything a widget needs to draw."""
@@ -68,6 +98,9 @@ class Cell:
     """Some short row on this page has an icon, so leave room for one."""
     titled: bool = False
     """The page header already shows the label."""
+    bare: bool = False
+    """One of three small boxes: only the degree sign has room."""
+    agreed: Agreed = field(default_factory=Agreed)
 
     @property
     def stale(self) -> bool:
@@ -99,16 +132,27 @@ class Cell:
         In small slots a number of two digits needs no decimals, unless the
         user asked for them. Then values line up and bars are equally long.
         """
+        value, unit = self.value, self.reading.unit
         precision = self.reading.precision
         small = self.box.h < SMALL_SLOT or self.box.w < WIDE
-        if precision is None and small and abs(self.value or 0) >= 10:
+        size = abs(value or 0) * smaller_unit(value, unit)[0]
+        if precision is None and small and size >= 10:
             precision = 0
-        return number(self.value, self.reading.unit, precision)
+        if self.bare and value is not None and not unit.strip().startswith("°"):
+            if unit.strip() == "kW" and abs(value) < 10:
+                # Next to boxes in watts a bare 1.2 would mislead.
+                value, precision, unit = value * 1000, 0, ""
+            elif unit.strip() != "kW":
+                unit = ""
+        compact = Slot.of(self.box) is not Slot.HERO
+        return number(value, unit, precision, compact=compact)
 
     @property
     def calm(self) -> Colour:
         """The colour of this reading while nothing is wrong."""
-        return ACCENTS.get(self.reading.accent, self.theme.ok)
+        if self.reading.accent in _ALARM_COLOURS:
+            return self.theme.ok
+        return self.theme.tint(self.reading.accent) or self.theme.ok
 
     @property
     def fill(self) -> Colour:
@@ -116,7 +160,7 @@ class Cell:
         if self.stale:
             return self.theme.faded
         colour = self.theme.status(self.reading.severity, self.calm)
-        return colour if self.lit else self.theme.track
+        return colour if self.lit else self.theme.off(colour)
 
     @property
     def ink(self) -> Colour:
@@ -139,7 +183,7 @@ class Cell:
             return self.theme.muted
         if self.reading.severity > Severity.OK:
             return self.theme.status(self.reading.severity)
-        return ACCENTS.get(self.reading.accent, self.theme.accent)
+        return self.theme.tint(self.reading.accent) or self.theme.accent
 
     @property
     def share(self) -> float | None:
@@ -178,6 +222,28 @@ class Cell:
             return []
         low, high = self.range
         return [((at - low) / (high - low), colour) for at, colour in self.levels]
+
+    @property
+    def next_tick(self) -> list[tuple[float, Colour]]:
+        """Only the level that comes next, for the small bars.
+
+        Four calm rows with two ticks each would show eight alarm colours.
+        """
+        severity = self.reading.severity
+        if self.stale or severity >= Severity.CRITICAL:
+            return []
+        warm = severity == Severity.WARN
+        level = finite(self.reading.critical if warm else self.reading.warn)
+        if self.range is None or level is None:
+            return []
+        low, high = self.range
+        colour = self.theme.critical if warm else self.theme.muted
+        return [((level - low) / (high - low), colour)]
+
+    @property
+    def least(self) -> float | None:
+        """Smallest change worth the full height of a graph."""
+        return _LEAST.get(self.reading.unit.strip())
 
     @property
     def note(self) -> str:

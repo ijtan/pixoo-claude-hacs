@@ -247,15 +247,6 @@ def contact_sheet(
     return sheet
 
 
-def strip(shots: list[tuple[str, Image.Image]], pitch: int = 6) -> Image.Image:
-    """Pages side by side without names, for the README."""
-    side, gap = 64 * pitch, 3 * pitch
-    wide = Image.new("RGB", (len(shots) * (side + gap) + gap, side + 2 * gap), PAPER)
-    for index, (_, image) in enumerate(shots):
-        wide.paste(led(image, pitch), (gap + index * (side + gap), gap))
-    return wide
-
-
 def icon_sheet(theme: str = "dark", columns: int = 10) -> Image.Image:
     """Every icon with its name, in the two colours it is drawn in."""
     colours = get_theme(theme)
@@ -275,44 +266,6 @@ def icon_sheet(theme: str = "dark", columns: int = 10) -> Image.Image:
     return sheet
 
 
-DOCS = {
-    "usage": ("usage-two", "usage-high", "usage-out", "usage-four"),
-    "home": (
-        "sensors-hero-spark",
-        "sensors-power-low",
-        "sensors-four-rows",
-        "sensors-two",
-    ),
-    "jobs": ("job-starting", "job-printing-temps", "job-done", "sensors-hero-status"),
-}
-"""Pictures for the README: file name and the examples in it."""
-
-
-def write_docs(folder: Path) -> None:
-    """Draw the pictures used in the README and docs/widgets.md."""
-    shots = {}
-    themed = []
-    for name, page, style in load_pages(EXAMPLES):
-        shots[name] = pixelkit.render(page, style).still
-        if name == "sensors-grid-mixed":
-            themed = [
-                (theme, pixelkit.render(page, dataclasses.replace(style, theme=theme)))
-                for theme in pixelkit.THEME_NAMES
-            ]
-    pictures = {
-        "sheet": contact_sheet(list(shots.items()), 6, pitch=4),
-        "icons": icon_sheet(),
-        "themes": contact_sheet([(name, drawn.still) for name, drawn in themed]),
-        **{
-            name: strip([(page, shots[page]) for page in pages])
-            for name, pages in DOCS.items()
-        },
-    }
-    for name, picture in pictures.items():
-        picture.save(folder / f"{name}.png", optimize=True)
-        print(folder / f"{name}.png")
-
-
 def save_gif(path: Path, burst: tuple[Image.Image, ...]) -> None:
     """Save a burst that rests on the still for three seconds."""
     frames = [led(frame, 6) for frame in burst]
@@ -326,6 +279,9 @@ def run(args: argparse.Namespace) -> None:
     """Draw everything once."""
     args.out.mkdir(parents=True, exist_ok=True)
     if args.docs:
+        # Imported here, because it needs this file.
+        from docs_pictures import write_docs  # noqa: PLC0415
+
         write_docs(ROOT / "docs" / "images")
         return
     if args.icons:

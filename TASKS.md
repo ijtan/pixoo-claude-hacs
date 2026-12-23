@@ -4,7 +4,7 @@ Background is in [docs/ideas.md](docs/ideas.md). How it works is in [docs/DESIGN
 
 ## Before the 2.0.0 release
 
-- [ ] **Choose a licence.** HACS validation fails until the repository has a LICENSE file with an OSI licence.
+- [x] **Choose a licence.** CC BY-NC-SA 4.0: no commercial use, credit, same licence for forks. HACS validation accepts only OSI licences, so that one check stays red. Installing works.
 - [ ] **Watch the panel.** Run `scripts/flicker_test.py` and confirm that leaving an alert page no longer flickers. Merging to `main` releases at once, so do this first.
 
 ## Done in 2.0.0

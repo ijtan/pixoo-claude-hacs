@@ -164,6 +164,16 @@ pytest
 
 A push to `main` that changes the integration is released after all tests pass. The last number of the version goes up by itself. For a larger step, write the version in `manifest.json`.
 
+## License
+
+© Ethan Zammit. [CC BY-NC-SA 4.0](LICENSE) ([summary](https://creativecommons.org/licenses/by-nc-sa/4.0/)). You may use, change and share it, as long as you:
+
+- do not use it commercially,
+- credit this project, link to it and say what you changed,
+- share your version under the same license.
+
+The names and logos of Claude, Anthropic, OpenAI, Codex and Divoom are not covered. They belong to their owners.
+
 ## Credits
 
 Not affiliated with Anthropic, OpenAI or Divoom. Claude is a trademark of Anthropic.

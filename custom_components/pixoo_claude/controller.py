@@ -34,7 +34,8 @@ IDLE_GRACE = 10.0
 """How long there must be nothing to show before the panel is handed back."""
 POLL_INTERVAL = 60.0
 RETRY_FIRST = 5.0
-RETRY_MAX = 300.0
+RETRY_MAX = 25.0
+"""A panel that gets its power back shows a page again within half a minute."""
 STOP_GRACE = 3.0
 
 
@@ -110,6 +111,7 @@ class Controller:
         self.brightness: int | None = None
         self.screen_on: bool | None = None
         self.paused = paused
+        self._screen_commands = 0
         self._failures = 0
         self._retry_at = 0.0
         self._poll_at = 0.0
@@ -201,7 +203,15 @@ class Controller:
 
     async def async_set_screen(self, on: bool) -> None:
         """Turn the screen on or off. While it is off, nothing is pushed."""
-        await self._client.async_set_screen(on)
+        before = self.paused
+        # Before the command goes out, so that no picture can follow it.
+        self.paused = before or not on
+        self._screen_commands += 1
+        try:
+            await self._client.async_set_screen(on)
+        except PixooError:
+            self.paused = before
+            raise
         self.screen_on = on
         self.paused = not on
         self._on_panel = None
@@ -234,21 +244,24 @@ class Controller:
             await self._poll()
             now = self._clock.now()
         if self.paused or self._stopping:
+            self._came_through()
             return self._poll_at
 
         scene = self._source.scene(now)
         slot = self._choose(scene, now)
         if slot is None:
+            self._came_through()
             return min(
                 await self._show_nothing(now), scene.next_change or self._poll_at
             )
         self._idle_since = None
 
         frames = await self._frames(slot)
-        if self._stopping:
+        if self._stopping or self.paused:
             return now
         if frames is None:
             # Drawing failed. Give the page its time so the others still come.
+            self._came_through()
             self._playing.clear()
             if self._is_new(slot):
                 self._remember(slot, scene, now)
@@ -401,7 +414,6 @@ class Controller:
                 self._broken.add(slot.key)
                 _LOGGER.exception("%s: could not draw a page", self._name)
             return None
-        self._broken.discard(slot.key)
         self._drawn = (slot.page, slot.style, frames)
         return frames
 
@@ -416,24 +428,33 @@ class Controller:
     # Panel health
 
     async def _poll(self) -> None:
-        """Read the panel's settings and notice a restart."""
+        """Read the panel's settings and notice a restart.
+
+        This does not end an outage by itself: a panel that is starting up may
+        answer this and still refuse pictures.
+        """
+        commands = self._screen_commands
         try:
             info = await self._client.async_get_info()
         except PixooResponseError:
             info = PanelInfo()
         if self._on_panel is not None and await self._client.async_picture_lost():
             self._on_panel = None
-        self._came_through()
         self._poll_at = self._clock.now() + POLL_INTERVAL
         brightness = self.brightness if info.brightness is None else info.brightness
-        screen_on = self.screen_on if info.screen_on is None else info.screen_on
+        screen_on = self.screen_on
+        if info.screen_on is not None and commands == self._screen_commands:
+            # It may have been switched in the Divoom app. An answer from before
+            # a command of ours is out of date.
+            screen_on = info.screen_on
+            if self.paused is screen_on:
+                self.paused = not screen_on
+                self._playing.clear()
+                self._on_panel = None
         if (brightness, screen_on) != (self.brightness, self.screen_on):
             self.brightness = brightness
             self.screen_on = screen_on
             self._notify()
-        if info.screen_on:
-            # Switched on by someone else, for example in the Divoom app.
-            self.paused = False
 
     def _came_through(self) -> None:
         self._failures = 0
@@ -454,7 +475,8 @@ class Controller:
         )
         self._failures += 1
         self._poll_at = 0.0
-        if self.online is not False:
+        if self.online is not False and self._failures > 1:
+            # One lost request on a weak network is not worth a word.
             _LOGGER.warning(
                 "%s: the panel cannot be reached, will keep trying: %s", self._name, err
             )

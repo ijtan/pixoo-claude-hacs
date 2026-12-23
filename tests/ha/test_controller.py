@@ -231,7 +231,7 @@ async def test_offline_panel_is_left_alone_and_logged_once(rig, caplog):
     r.panel.offline = True
     start = len(r.panel.requests)
     await r.clock.advance(3600)
-    assert len(r.panel.requests) - start < 25
+    assert len(r.panel.requests) - start < 160
     assert r.worker.online is False
     assert caplog.text.count("cannot be reached") == 1
     r.script.slots = [slot("a", "new")]
@@ -240,6 +240,47 @@ async def test_offline_panel_is_left_alone_and_logged_once(rig, caplog):
     assert r.worker.online is True
     assert r.painter.pages[r.panel.showing].text == "new"
     assert caplog.text.count("cannot be reached") == 1
+
+
+async def test_back_soon_after_a_night_without_power(rig, caplog):
+    r = await rig(slot("a"))
+    r.panel.offline = True
+    await r.clock.advance(10 * 3600)
+    changes = []
+    r.worker.add_listener(lambda: changes.append(r.worker.online))
+    count = len(r.panel.uploads)
+    r.panel.offline = False
+    await r.clock.advance(30)
+    assert len(r.panel.uploads) == count + 1
+    assert True in changes
+    assert False not in changes
+    assert caplog.text.count("cannot be reached") == 1
+
+
+async def test_panel_that_answers_but_takes_no_pictures_is_logged_once(rig, caplog):
+    """A panel that starts up answers questions before it can draw."""
+    r = await rig(slot("a"), slot("b"))
+    changes = []
+    r.worker.add_listener(lambda: changes.append(r.worker.online))
+    r.panel.fail_commands = {"Draw/SendHttpGif"}
+    await r.clock.advance(600)
+    assert caplog.text.count("cannot be reached") == 1
+    assert changes.count(False) == 1
+    assert len(r.panel.commands("Draw/SendHttpGif")) < 30
+    r.panel.fail_commands = set()
+    await r.clock.advance(30)
+    assert r.worker.online is True
+
+
+async def test_one_lost_request_is_not_an_outage(rig, caplog):
+    r = await rig(slot("a", dwell=5), slot("b", dwell=5))
+    r.panel.offline = True
+    await r.clock.advance(6)
+    r.panel.offline = False
+    await r.clock.advance(20)
+    assert r.now_showing == "b" or len(r.panel.uploads) > 2
+    assert r.worker.online is True
+    assert "cannot be reached" not in caplog.text
 
 
 async def test_new_session_after_a_failure(rig):
@@ -358,6 +399,85 @@ async def test_screen_switched_on_in_the_app(rig):
     await r.clock.advance(100)
     assert r.worker.screen_on is True
     assert len(r.panel.uploads) == 2
+
+
+async def test_screen_switched_off_in_the_app(rig):
+    r = await rig(slot("a", dwell=3), slot("b", dwell=3))
+    r.panel.screen_on = False
+    await r.clock.advance(c.POLL_INTERVAL + 1)
+    count = len(r.panel.uploads)
+    await r.clock.advance(600)
+    assert len(r.panel.uploads) == count
+    r.panel.screen_on = True
+    await r.clock.advance(c.POLL_INTERVAL + 1)
+    assert len(r.panel.uploads) > count
+
+
+async def test_nothing_is_sent_to_a_dark_panel_at_the_start():
+    r = Rig(slot("a"))
+    r.panel.screen_on = False
+    await r.start()
+    await r.clock.advance(600)
+    assert r.panel.uploads == []
+    assert r.worker.online is True
+    await r.worker.async_stop()
+
+
+async def test_screen_off_during_a_poll_is_not_undone(rig):
+    r = await rig(slot("a", dwell=3), slot("b", dwell=3))
+    r.panel.latency = lambda: r.clock.sleep(0.2)
+    while not (
+        r.panel.in_flight
+        and r.panel.requests[-1][1]["Command"] == "Channel/GetAllConf"
+        and len(r.panel.uploads) > 2
+    ):
+        await r.clock.advance(0.1)
+    off = asyncio.ensure_future(r.worker.async_set_screen(False))
+    await r.clock.advance(1)
+    assert off.done()
+    count = len(r.panel.uploads)
+    await r.clock.advance(300)
+    assert (r.worker.paused, r.worker.screen_on) == (True, False)
+    assert len(r.panel.uploads) == count
+
+
+@pytest.mark.parametrize("answers", [True, False])
+async def test_screen_off_while_a_page_is_drawn(rig, answers):
+    r = await rig(slot("a"))
+    await r.clock.advance(20)
+    drawn = asyncio.Event()
+    good = r.painter
+
+    async def draw(page, style):
+        await drawn.wait()
+        return await good(page, style)
+
+    r.worker._draw = draw
+    r.script.slots = [slot("b")]
+    r.worker.wake()
+    await settle()
+    if answers:
+        await r.worker.async_set_screen(False)
+    else:
+        r.panel.latency = lambda: r.clock.sleep(1)
+        off = asyncio.ensure_future(r.worker.async_set_screen(False))
+        await settle()
+    count = len(r.panel.uploads)
+    drawn.set()
+    await r.clock.advance(20)
+    assert len(r.panel.uploads) == count
+    if not answers:
+        await off
+
+
+async def test_failed_screen_off_goes_on(rig):
+    r = await rig(slot("a", dwell=3), slot("b", dwell=3))
+    r.panel.fail_commands = {"Channel/OnOffScreen"}
+    with pytest.raises(c.PixooError):
+        await r.worker.async_set_screen(False)
+    count = len(r.panel.uploads)
+    await r.clock.advance(10)
+    assert len(r.panel.uploads) > count
 
 
 async def test_stop_waits_for_the_request_in_flight(rig):

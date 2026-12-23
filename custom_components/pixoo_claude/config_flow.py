@@ -66,6 +66,7 @@ from .const import (
     CONF_KIND,
     CONF_LABEL,
     CONF_LAYOUT,
+    CONF_LEVEL_UNIT,
     CONF_MARGIN,
     CONF_MAX,
     CONF_METERS,
@@ -107,6 +108,7 @@ from .const import (
 from .pixelkit import ACCENT_NAMES, ICON_NAMES, THEME_NAMES
 from .pixelkit.model import Layout, WidgetKind
 from .sources import current_unit, to_number, usable
+from .units import converter
 
 DEFAULT_NAME = "Pixoo"
 JOB_SENSORS = 2
@@ -475,6 +477,8 @@ class SensorFlow(ConfigSubentryFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
         """Ask how to show it. Everything here may stay as it is."""
+        if user_input is None:
+            self._follow_unit()
         schema = self._details_schema()
         errors: dict[str, str] = {}
         shown: Mapping[str, Any] = self._data
@@ -483,7 +487,11 @@ class SensorFlow(ConfigSubentryFlow):
             if error := _sensor_error(shown):
                 errors["base"] = error
             else:
-                return self._save(self._hidden(schema) | shown)
+                details = {**self._hidden(schema), **shown}
+                unit = current_unit(self.hass, self._data[CONF_ENTITY_ID])
+                if CONF_CRITICAL in _fields(schema) and unit is not None:
+                    details[CONF_LEVEL_UNIT] = unit
+                return self._save(details)
         return self.async_show_form(
             step_id="details",
             data_schema=self.add_suggested_values_to_schema(
@@ -495,6 +503,28 @@ class SensorFlow(ConfigSubentryFlow):
                 or _entity_name(self.hass, self._data[CONF_ENTITY_ID])
             },
         )
+
+    def _follow_unit(self) -> None:
+        """Offer the stored levels in the unit the entity has today."""
+        data = self._data
+        old = data.get(CONF_LEVEL_UNIT)
+        new = current_unit(self.hass, data[CONF_ENTITY_ID])
+        if old is None or new is None or old == new:
+            return
+        state = self.hass.states.get(data[CONF_ENTITY_ID])
+        device_class = state.attributes.get("device_class") if state else None
+        if (convert := converter(old, new, device_class)) is None:
+            return
+        zero = convert(0) or 0
+        for key in (CONF_WARN, CONF_CRITICAL, CONF_MARGIN, CONF_MIN, CONF_MAX):
+            if (level := convert(to_number(data.get(key)))) is None:
+                continue
+            if key == CONF_MARGIN:
+                level = abs(level - zero)  # a distance, not a point on the scale
+            data[key] = float(f"{level:.6g}")
+        data[CONF_LEVEL_UNIT] = new
+        if data.get(CONF_UNIT) == old:
+            del data[CONF_UNIT]
 
     def _hidden(self, schema: vol.Schema) -> dict[str, Any]:
         """Return the stored settings this form has no field for."""

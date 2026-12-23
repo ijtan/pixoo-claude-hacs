@@ -9,14 +9,16 @@ from .const import (
     CONF_COLOR,
     CONF_CRITICAL,
     CONF_DIRECTION,
+    CONF_ENTITY_ID,
     CONF_HOLD_MINUTES,
+    CONF_LEVEL_UNIT,
     CONF_THRESHOLD,
     CONF_WIDGET,
     HIGH_IS_BAD,
     SUBENTRY_SENSOR,
 )
 from .pixelkit.model import WidgetKind
-from .sources import to_number
+from .sources import current_unit, to_number
 
 
 @callback
@@ -37,6 +39,9 @@ def migrate_1_1(hass: HomeAssistant, entry: ConfigEntry) -> None:
         threshold = to_number(subentry.data.get(CONF_THRESHOLD)) or 0.0
         if threshold > 0:
             added[CONF_CRITICAL] = threshold
+        unit = current_unit(hass, str(subentry.data.get(CONF_ENTITY_ID)))
+        if unit is not None:
+            added[CONF_LEVEL_UNIT] = unit
         if CONF_COLOR not in subentry.data:
             added[CONF_COLOR] = "white"
         hass.config_entries.async_update_subentry(

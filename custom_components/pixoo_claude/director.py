@@ -424,6 +424,14 @@ class Director:
             )
         )
 
+    def unit_problems(self) -> dict[str, tuple[str, str]]:
+        """Return the sensors whose levels are in a unit they no longer use."""
+        found = {
+            key: self._safely(sensor.config.label, sensor.unit_problem)
+            for key, sensor in self._sensors.items()
+        }
+        return {key: units for key, units in found.items() if units is not None}
+
     def describe(self) -> list[dict[str, Any]]:
         """Return the pages for diagnostics."""
         now = self._now()

@@ -7,6 +7,7 @@ import logging
 from typing import Any
 
 from homeassistant.config_entries import ConfigSubentry
+from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.helpers.debounce import Debouncer
@@ -69,13 +70,19 @@ def async_watch(
     controller: Controller,
 ) -> None:
     """Follow every entity the entry uses until it is unloaded."""
-    checker = _MissingEntities(hass, entry)
+    checker = _Repairs(hass, entry, director)
 
     @callback
     def state_changed(event: Event[EventStateChangedData]) -> None:
         director.observe()
         controller.wake()
-        if event.data["old_state"] is None or event.data["new_state"] is None:
+        old, new = event.data["old_state"], event.data["new_state"]
+        if (
+            old is None
+            or new is None
+            or old.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
+            != new.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
+        ):
             checker.async_check_soon()
 
     if director.entity_ids:
@@ -132,18 +139,21 @@ def async_forget_issues(
     hass: HomeAssistant, entry_id: str, keep: Container[str] = ()
 ) -> None:
     """Delete the repair issues of an entry, except the ones to keep."""
-    prefix = f"missing_{entry_id}_"
+    prefix = f"{entry_id}_"
     for domain, issue_id in list(ir.async_get(hass).issues):
         if domain == DOMAIN and issue_id.startswith(prefix) and issue_id not in keep:
             ir.async_delete_issue(hass, DOMAIN, issue_id)
 
 
-class _MissingEntities:
-    """Raises a repair issue for every configured entity that does not exist."""
+class _Repairs:
+    """Reports entities that do not exist, and levels in a unit that is gone."""
 
-    def __init__(self, hass: HomeAssistant, entry: PixooConfigEntry) -> None:
+    def __init__(
+        self, hass: HomeAssistant, entry: PixooConfigEntry, director: Director
+    ) -> None:
         self._hass = hass
         self._entry = entry
+        self._director = director
         self._timer: Any = None
         self._started = False
         entry.async_on_unload(self._async_cancel)
@@ -158,49 +168,57 @@ class _MissingEntities:
     def async_started(self, _hass: HomeAssistant) -> None:
         """Home Assistant runs, so late entities may be expected from now on."""
         self._started = True
-        self._async_clear_found()
+        self._async_clear_solved()
         self.async_check_soon()
 
     @callback
     def async_check_soon(self) -> None:
-        """Clear what is solved now, and look for missing entities later."""
+        """Clear what is solved now, and look for problems later."""
         if not self._started:
             return
-        self._async_clear_found()
+        self._async_clear_solved()
         if self._timer is None:
             self._timer = async_call_later(self._hass, MISSING_AFTER, self._async_check)
 
-    def _missing(self) -> dict[str, tuple[str, str]]:
-        """Return issue id -> (entity id, title) for every missing entity."""
-        return {
-            f"missing_{self._entry.entry_id}_{subentry.subentry_id}_{entity_id}": (
-                entity_id,
-                subentry.title,
-            )
-            for subentry in self._entry.subentries.values()
-            for entity_id in configured_entities(subentry)
-            if self._hass.states.get(entity_id) is None
-        }
+    def _problems(self) -> dict[str, tuple[str, dict[str, str]]]:
+        """Return issue id -> (translation key, placeholders)."""
+        found: dict[str, tuple[str, dict[str, str]]] = {}
+        start = self._entry.entry_id
+        for subentry in self._entry.subentries.values():
+            for entity_id in configured_entities(subentry):
+                if self._hass.states.get(entity_id) is None:
+                    found[f"{start}_missing_{subentry.subentry_id}_{entity_id}"] = (
+                        "missing_entity",
+                        {"entity_id": entity_id, "title": subentry.title},
+                    )
+        for subentry_id, (old, new) in self._director.unit_problems().items():
+            if (stored := self._entry.subentries.get(subentry_id)) is not None:
+                found[f"{start}_unit_{subentry_id}"] = (
+                    "unit_changed",
+                    {
+                        "entity_id": stored.data[CONF_ENTITY_ID],
+                        "title": stored.title,
+                        "old": old or "-",
+                        "new": new or "-",
+                    },
+                )
+        return found
 
     @callback
-    def _async_clear_found(self) -> None:
-        async_forget_issues(self._hass, self._entry.entry_id, keep=self._missing())
+    def _async_clear_solved(self) -> None:
+        async_forget_issues(self._hass, self._entry.entry_id, keep=self._problems())
 
     @callback
     def _async_check(self, _now: Any) -> None:
         self._timer = None
-        self._async_clear_found()
-        for issue_id, (entity_id, title) in self._missing().items():
+        self._async_clear_solved()
+        for issue_id, (translation_key, placeholders) in self._problems().items():
             ir.async_create_issue(
                 self._hass,
                 DOMAIN,
                 issue_id,
                 is_fixable=False,
                 severity=ir.IssueSeverity.WARNING,
-                translation_key="missing_entity",
-                translation_placeholders={
-                    "entity_id": entity_id,
-                    "title": title,
-                    "panel": self._entry.title,
-                },
+                translation_key=translation_key,
+                translation_placeholders={**placeholders, "panel": self._entry.title},
             )

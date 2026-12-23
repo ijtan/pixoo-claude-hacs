@@ -7,6 +7,7 @@ from custom_components.pixoo_claude.const import DOMAIN
 from custom_components.pixoo_claude.pixelkit.model import Severity
 from homeassistant.config_entries import ConfigSubentryData
 from homeassistant.data_entry_flow import FlowResultType, InvalidData
+from homeassistant.helpers import entity_registry as er
 
 from .conftest import HOST, page, sensor
 
@@ -266,6 +267,36 @@ async def test_form_fits_an_entity_that_is_away(
     assert ("alert_states" in fields(flow, "alerts")) is words
 
 
+async def test_levels_follow_the_unit_into_the_form(hass, home):
+    hass.states.async_set("sensor.a", "3.4", {"unit_of_measurement": "kW"})
+    hass.states.async_set("sensor.t", "70", {"unit_of_measurement": "°F"})
+    await home.set_up(
+        sensor(
+            "sensor.a", key="A", level_unit="W", unit="W", critical=3000, max_value=5000
+        ),
+        sensor("sensor.t", key="T", level_unit="°C", warn=20, critical=25, margin=5),
+    )
+    expected = {
+        "A": ("sensor.a", {"critical": 3.0}),
+        "T": ("sensor.t", {"warn": 68.0, "critical": 77.0, "margin": 9.0}),
+    }
+    for key, (entity_id, levels) in expected.items():
+        flow = await home.entry.start_subentry_reconfigure_flow(hass, key)
+        flow = await step(hass, flow, {"entity_id": entity_id})
+        shown = {
+            str(field): field.description["suggested_value"]
+            for name in ("alerts", "look")
+            for field in flow["data_schema"].schema[name].schema.schema
+            if "suggested_value" in (field.description or {})
+        }
+        assert shown.items() >= levels.items()
+        assert "unit" not in shown
+        await step(hass, flow, {"alerts": levels, "look": {}})
+        data = home.entry.subentries[key].data
+        assert data["level_unit"] == ("kW" if key == "A" else "°F")
+        await hass.async_block_till_done()
+
+
 # Pages
 
 
@@ -495,13 +526,19 @@ async def test_version_1_entry_moves_without_loss(hass, home):
     entry.add_to_hass(hass)
     home.entry = entry
     ids = list(entry.subentries)
+    er.async_get(hass).async_get_or_create(
+        "sensor",
+        "demo",
+        "power",
+        suggested_object_id="power",
+        unit_of_measurement="W",
+    )
     hass.states.async_set("sensor.cpu", "85", {"unit_of_measurement": "%"})
-    hass.states.async_set("sensor.power", "1500", {"unit_of_measurement": "W"})
     hass.states.async_set("sensor.plain", "21")
 
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    await home.wait(5)
+    await home.state("sensor.power", 1500, unit_of_measurement="W")
 
     assert (entry.version, entry.minor_version) == (1, 2)
     assert entry.unique_id is None
@@ -513,6 +550,8 @@ async def test_version_1_entry_moves_without_loss(hass, home):
         assert after.title == before["title"]
         assert after.subentry_type == "monitored_sensor"
 
+    units = [subentry.data.get("level_unit") for subentry in entry.subentries.values()]
+    assert units == ["%", "W", ""], "from the state, or from the registry"
     cpu, power, plain = home.page.readings
     assert (cpu.minimum, cpu.maximum) == (0, 100), "percentage mode ignored the range"
     assert (cpu.critical, cpu.severity) == (80, Severity.CRITICAL)

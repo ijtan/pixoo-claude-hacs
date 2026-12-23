@@ -30,6 +30,7 @@ from .const import (
     CONF_HOLD_MINUTES,
     CONF_ICON,
     CONF_LABEL,
+    CONF_LEVEL_UNIT,
     CONF_MARGIN,
     CONF_MAX,
     CONF_MIN,
@@ -46,6 +47,7 @@ from .const import (
 )
 from .judge import Judge, Limits, safe_margin
 from .pixelkit.model import Reading, Severity, WidgetKind
+from .units import Convert, converter
 
 NO_VALUE = frozenset({STATE_UNAVAILABLE, STATE_UNKNOWN, "none", ""})
 SECONDS_PER_UNIT = {
@@ -92,8 +94,12 @@ def current_unit(hass: HomeAssistant, entity_id: str) -> str | None:
             return str(unit or "")
     if (entry := er.async_get(hass).async_get(entity_id)) is None:
         return None
-    options = entry.options.get("sensor") or {}
+    options: Mapping[str, Any] = entry.options.get("sensor") or {}
     return options.get(ATTR_UNIT_OF_MEASUREMENT) or entry.unit_of_measurement or None
+
+
+def _unit_of(state: State) -> str:
+    return str(state.attributes.get(ATTR_UNIT_OF_MEASUREMENT) or "")
 
 
 def number_of(hass: HomeAssistant, entity_id: str | None) -> float | None:
@@ -227,6 +233,8 @@ class LastValue:
     value: float | None = None
     text: str | None = None
     at: datetime | None = None
+    unit: str | None = None
+    """The first unit seen, for levels that were stored without one."""
 
     def age(self) -> float | None:
         """Return the age in seconds, in whole minutes."""
@@ -256,6 +264,8 @@ class SensorConfig:
     icon: str
     accent: str
     limits: Limits
+    level_unit: str | None
+    """The unit of the levels and the range. None when it was not stored."""
     zero_is_off: bool
     history_hours: float
 
@@ -287,6 +297,7 @@ class SensorConfig:
             icon=str(data.get(CONF_ICON) or "none"),
             accent=str(data.get(CONF_COLOR) or "auto"),
             limits=_read_limits(data, minimum, maximum),
+            level_unit=data.get(CONF_LEVEL_UNIT),
             zero_is_off=bool(data.get(CONF_ZERO_IS_OFF, False)),
             history_hours=to_number(data.get(CONF_HISTORY_HOURS))
             or DEFAULT_HISTORY_HOURS,
@@ -363,13 +374,64 @@ class SensorSource:
             self.judge.lost(now)
             return
         value = to_number(state.state)
+        if value is not None and self._last.unit is None:
+            self._last.unit = _unit_of(state)
         if self._is_off(state):
             self.judge.observe(None, "", now)
         else:
-            self.judge.observe(value, state.state, now)
+            to_level = self._to_level(state)
+            self.judge.observe(to_level(value) if to_level else value, state.state, now)
         self._last.at = dt_util.utcnow()
         self._last.value = value
         self._last.text = None if value is not None else state_text(self._hass, state)
+
+    @property
+    def _level_unit(self) -> str | None:
+        stored = self.config.level_unit
+        return self._last.unit if stored is None else stored
+
+    def _to_level(self, state: State) -> Convert | None:
+        """Return how to go from the unit of the state to that of the levels."""
+        native, wanted = _unit_of(state), self._level_unit
+        return converter(
+            native,
+            native if wanted is None else wanted,
+            state.attributes.get(ATTR_DEVICE_CLASS),
+        )
+
+    def unit_problem(self) -> tuple[str, str] | None:
+        """Return the old and the new unit when the levels cannot follow."""
+        limits = self.config.limits
+        state = self._current()
+        if (
+            state is None
+            or to_number(state.state) is None
+            or (limits.warn is None and limits.critical is None)
+            or self._to_level(state) is not None
+        ):
+            return None
+        return self._level_unit or "", _unit_of(state)
+
+    def _in_one_unit(
+        self,
+        state: State,
+        value: float | None,
+        history: tuple[float | None, ...],
+        levels: tuple[float | None, ...],
+    ) -> tuple[float | None, tuple[float | None, ...], tuple[float | None, ...]]:
+        """Bring the value and the levels together after the unit changed."""
+        to_level = self._to_level(state)
+        from_level = converter(
+            self._level_unit or "",
+            _unit_of(state),
+            state.attributes.get(ATTR_DEVICE_CLASS),
+        )
+        if to_level is None or from_level is None:
+            return value, history, levels
+        if self.config.unit:
+            # The user wrote this unit next to these levels, so the value follows.
+            return to_level(value), tuple(map(to_level, history)), levels
+        return value, history, tuple(map(from_level, levels))
 
     def is_critical(self, now: float) -> bool | None:
         """Return whether the sensor is critical, or None when it is not known."""
@@ -383,12 +445,18 @@ class SensorSource:
         limits = config.limits
         raw = self._hass.states.get(config.entity_id)
         state = self._current()
-        unit = config.unit
-        if not unit and raw is not None:
-            unit = str(raw.attributes.get(ATTR_UNIT_OF_MEASUREMENT) or "")
+        value = self._last.value if state is None else to_number(state.state)
+        native = _unit_of(raw) if raw is not None else ""
+        minimum, maximum = config.minimum, config.maximum
+        warn, critical = limits.warn, limits.critical
+        if raw is not None and native and self._level_unit not in (None, native):
+            value, history, levels = self._in_one_unit(
+                raw, value, history, (minimum, maximum, warn, critical)
+            )
+            minimum, maximum, warn, critical = levels
+        unit = config.unit or native
         if not unit and config.percentage:
             unit = "%"
-        minimum, maximum = config.minimum, config.maximum
         if unit == "%" and minimum is None and maximum is None:
             minimum, maximum = 0.0, 100.0
         base: dict[str, Any] = {
@@ -397,8 +465,8 @@ class SensorSource:
             "unit": unit,
             "minimum": minimum,
             "maximum": maximum,
-            "warn": limits.warn,
-            "critical": limits.critical,
+            "warn": warn,
+            "critical": critical,
             "icon": config.icon,
             "accent": config.accent,
             "widget": config.widget,
@@ -407,13 +475,12 @@ class SensorSource:
         if state is None:
             return Reading(
                 **base,
-                value=self._last.value,
+                value=value,
                 text=self._last.text,
                 available=False,
                 stale_s=self._last.age(),
             )
 
-        value = to_number(state.state)
         if self._is_off(state):
             return Reading(**{**base, "unit": ""}, text="off")
 

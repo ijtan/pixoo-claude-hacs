@@ -251,6 +251,32 @@ async def test_missing_entity_becomes_a_repair_and_heals(hass, home):
     assert not issues
 
 
+async def test_levels_in_a_unit_that_is_gone_become_a_repair(hass, home):
+    hass.states.async_set("sensor.a", "10", {"unit_of_measurement": "W"})
+    await home.set_up(sensor("sensor.a", key="A", title="Oven", critical=3000))
+    issues = ir.async_get(hass).issues
+    await fire(hass, home, 130)
+    assert not issues
+    await home.state("sensor.a", 3.4, unit_of_measurement="kW")
+    await fire(hass, home, 130)
+    assert not issues, "this can be converted"
+    await home.state("sensor.a", 40, unit_of_measurement="°C")
+    await fire(hass, home, 130)
+    (issue,) = issues.values()
+    assert issue.translation_key == "unit_changed"
+    assert issue.translation_placeholders == {
+        "entity_id": "sensor.a",
+        "title": "Oven",
+        "old": "W",
+        "new": "°C",
+        "panel": "Panel",
+    }
+    await home.state("sensor.a", 4000, unit_of_measurement="°C")
+    assert home.page.readings[0].severity is Severity.CRITICAL, "still compared"
+    await home.state("sensor.a", 10, unit_of_measurement="W")
+    assert not issues
+
+
 async def test_renamed_entity_is_followed(hass, home):
     """B26."""
     registry = er.async_get(hass)

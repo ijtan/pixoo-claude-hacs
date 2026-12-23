@@ -400,6 +400,10 @@
     "missing_entity": {
       "title": "{panel} uses an entity that does not exist",
       "description": "{title} on {panel} uses `{entity_id}`, which Home Assistant does not know.\n\nOpen the integration, choose {title} and pick another entity, or delete it there. This message goes away by itself when the entity is back."
+    },
+    "unit_changed": {
+      "title": "Check the alert levels of {title}",
+      "description": "The levels of {title} on {panel} were set in `{old}`, but `{entity_id}` now reports `{new}`. These cannot be converted, so the numbers are compared as they are and the alert may be wrong.\n\nOpen the integration, choose {title}, check the levels and submit."
     }
   },
   "services": {

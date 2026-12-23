@@ -17,6 +17,7 @@ from custom_components.pixoo_claude.pixelkit.model import (
     WidgetKind,
 )
 from custom_components.pixoo_claude.sources import SensorSource
+from custom_components.pixoo_claude.units import converter
 from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -269,6 +270,59 @@ async def test_second_alert_on_a_page_starts_its_time_again(hass, home):
     assert home.page.highlight, "a is still critical"
     await home.wait(20)
     assert not home.page.highlight, "and there is no second turn behind it"
+
+
+@pytest.mark.parametrize("stored", [{}, {"level_unit": "W"}])
+async def test_levels_follow_a_new_unit(hass, home, stored):
+    """The alert of a 3000 W sensor went quiet when it began to report 3.4 kW."""
+    hass.states.async_set("sensor.a", "1000", {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.b", "900", {"unit_of_measurement": "W"})
+    await home.set_up(
+        sensor("sensor.a", critical=3000, min_value=0, max_value=5000, **stored),
+        sensor("sensor.b", critical=500, direction="low", unit="Watt", **stored),
+    )
+    await home.state("sensor.a", 3.4, unit_of_measurement="kW")
+    await home.state("sensor.b", 0.6, unit_of_measurement="kW")
+    a, b = home.page.readings
+    assert a.severity is Severity.CRITICAL
+    assert (a.value, a.unit, a.critical, a.maximum) == (3.4, "kW", 3.0, 5.0)
+    assert b.severity is Severity.OK
+    assert (b.value, b.unit, b.critical) == (600, "Watt", 500), "the user's own unit"
+    await home.state("sensor.a", 2.9, unit_of_measurement="kW")
+    assert home.page.readings[0].severity is Severity.CRITICAL, "the margin counts"
+    await home.state("sensor.a", 2.0, unit_of_measurement="kW")
+    assert home.page.readings[0].severity is Severity.OK
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "device_class", "value", "expected"),
+    [
+        ("°C", "°F", None, 25, 77),
+        ("°C", "°F", "temperature_delta", 10, 18),
+        ("kWh", "Wh", "energy", 2, 2000),
+        ("", "%", "power_factor", 0.5, 50),
+        ("km/kWh", "kWh/100km", "energy_distance", 0, None),
+    ],
+)
+def test_units_that_convert(old, new, device_class, value, expected):
+    convert = converter(old, new, device_class)
+    assert convert is not None
+    assert convert(value) == (None if expected is None else pytest.approx(expected))
+    assert convert(None) is None
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "device_class"),
+    [
+        ("W", "°C", None),
+        ("", "%", None),
+        ("ppm", "μg/m³", None),
+        ("W", "VA", "power"),
+        ("W", "", "power"),
+    ],
+)
+def test_units_that_do_not_convert(old, new, device_class):
+    assert converter(old, new, device_class) is None
 
 
 async def test_warning_does_not_take_over(hass, home):

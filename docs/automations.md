@@ -37,7 +37,7 @@ data:
   duration: 30        # optional
 ```
 
-This also works for a page that is hidden now. The automatic pages are called `Claude`, `Codex` and `Sensors 1`, `Sensors 2` and so on. With Claude and Codex on one page, that page is called `Usage`.
+This also works for a page that is hidden now. The automatic pages are called `Claude`, `Codex` and `Sensors 1`, `Sensors 2` and so on. With Claude and Codex on one page, that page is called `Usage`. With several accounts of one service the pages are called `Claude Alex` or `Codex Work`, after the names of the accounts. `Claude`, `Claude 2` and so on work too, and stay the same when you rename an account.
 
 ## Turn the page
 

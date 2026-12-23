@@ -6,11 +6,17 @@ from collections.abc import Container
 import logging
 from typing import Any
 
-from homeassistant.config_entries import ConfigSubentry
+from homeassistant.config_entries import (
+    SIGNAL_CONFIG_ENTRY_CHANGED,
+    ConfigEntry,
+    ConfigEntryChange,
+    ConfigSubentry,
+)
 from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.helpers.debounce import Debouncer
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.event import (
     EventStateChangedData,
     async_call_later,
@@ -130,6 +136,16 @@ def async_watch(
 
     entry.async_on_unload(
         hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, registry_updated)
+    )
+
+    @callback
+    def account_changed(_change: ConfigEntryChange, account: ConfigEntry) -> None:
+        # Pages are named after the accounts, and those can be renamed.
+        if account.domain in (CLAUDE_DOMAIN, CODEX_DOMAIN):
+            debouncer.async_schedule_call()
+
+    entry.async_on_unload(
+        async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, account_changed)
     )
     entry.async_on_unload(async_at_started(hass, checker.async_started))
 

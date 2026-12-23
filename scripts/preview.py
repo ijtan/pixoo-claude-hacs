@@ -56,6 +56,8 @@ PAGE_TYPES = {
     "sensors": model.SensorPage,
     "job": model.JobPage,
     "message": model.MessagePage,
+    "radar": model.RadarPage,
+    "overhead": model.OverheadPage,
 }
 ENUMS = {
     "severity": lambda v: (
@@ -150,6 +152,13 @@ def build(cls: type, data: dict[str, Any]) -> Any:
             build(model.Reading, {"key": str(i), "label": "", **item})
             for i, item in enumerate(out["readings"])
         )
+    if "flight" in out:
+        out["flight"] = build(model.Flight, out["flight"])
+    if "flights" in out:
+        out["flights"] = tuple(build(model.Flight, item) for item in out["flights"])
+    for end in ("origin", "destination"):
+        if end in out:
+            out[end] = build(model.Airport, out[end])
     if "history" in out:
         out["history"] = tuple(out["history"])
     if cls is model.Reading and "severity" not in out:

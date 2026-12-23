@@ -11,11 +11,15 @@ from pixelkit import MAX_FRAMES, THEME_NAMES, render
 from pixelkit.canvas import SAFE, Box, Canvas
 from pixelkit.icons import ICON_NAMES
 from pixelkit.model import (
+    Airport,
+    Flight,
     JobPage,
     Layout,
     MessagePage,
     Meter,
+    OverheadPage,
     Page,
+    RadarPage,
     Reading,
     SensorPage,
     Severity,
@@ -233,6 +237,56 @@ def test_random_job_pages() -> None:
             ),
         )
         check(page, Style(clock=dice.choice(["", "16:42"])))
+
+
+def random_flight(dice: random.Random, reach: float) -> Flight:
+    """An aircraft of which any fact may be missing or odd."""
+    codes = ["", "N/A", "OSL", "WWW", "ENGM", "TOOLONG", "毛"]
+    names = [*LABELS, "N/A", "Santiago de Compostela", "San Jose / Alajuela (SJO)"]
+
+    def end() -> Airport:
+        return Airport(dice.choice(codes), dice.choice(names))
+
+    return Flight(
+        number=dice.choice(["", "N/A", "ZZ1", "ZZ9999W", *LABELS]),
+        callsign=dice.choice(["", "T7ABC", "WWWWWWWWWW"]),
+        airline=dice.choice(names),
+        airline_code=dice.choice(["", "KM", "no such"]),
+        aircraft_code=dice.choice(["", "N/A", "A20N", "B77W", "WWWWWWWW"]),
+        aircraft=dice.choice(names),
+        origin=end(),
+        destination=end(),
+        altitude_ft=dice.choice([*NUMBERS, 37_000]),
+        climb_fpm=dice.choice([*NUMBERS, 1500, -1500]),
+        heading=dice.choice([None, math.nan, -90, 0, 45, 359.9, 721, 1e9]),
+        distance=dice.choice([*NUMBERS, *(reach * dice.random() for _ in range(30))]),
+        bearing=dice.choice([None, math.nan, *(dice.random() * 360 for _ in "123456")]),
+    )
+
+
+def test_random_flight_pages() -> None:
+    """Any number of aircraft at any range."""
+    dice = random.Random(4)
+    for _ in range(150):
+        reach = dice.choice([1, 20, 50, 100, 200, 12_345, 0, math.nan])
+        flights = tuple(
+            random_flight(dice, reach if reach == reach else 50)  # noqa: PLR0124
+            for _ in range(dice.choice([0, 1, 5, 15, 40, 300]))
+        )
+        unit = dice.choice(["km", "mi"])
+        check(RadarPage("R", flights, reach, unit), Style(clock="16:42"))
+        page = OverheadPage("O", random_flight(dice, 5), dice.choice(["", "OSL"]))
+        check(page, Style(clock=dice.choice(["", "16:42", "12:59 PM"])))
+
+
+def test_the_nearest_aircraft_never_touches_the_words() -> None:
+    """Wherever it is on the scope, and whichever way it flies."""
+    for bearing, heading, far in itertools.product(
+        range(0, 360, 5), range(0, 360, 45), (1, 100, 199)
+    ):
+        flight = Flight("ZZ1", heading=heading, distance=far, bearing=bearing)
+        found = problems(compose(RadarPage("R", (flight,), 200), PLAIN))
+        assert not found, (bearing, heading, far, found)
 
 
 TEXTS = [*LABELS, "3.4 kW for 5 minutes", "word " * 80, "Ω" * 90]

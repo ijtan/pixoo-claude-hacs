@@ -8,10 +8,14 @@ import math
 from pixelkit import THEME_NAMES, icons, render
 from pixelkit.canvas import Box, Canvas, Mark
 from pixelkit.model import (
+    Airport,
+    Flight,
     JobPage,
     Layout,
     Meter,
+    OverheadPage,
     Page,
+    RadarPage,
     Reading,
     SensorPage,
     Severity,
@@ -418,3 +422,127 @@ def test_preview_judges_a_reading(
     """The order of the levels tells which side is bad."""
     reading = {"value": value, "warn": warn, "critical": critical}
     assert judge(reading) is wanted
+
+
+# --- flights --------------------------------------------------------------------
+
+OSLO, BERLIN = Airport("OSL", "Oslo"), Airport("BER", "Berlin")
+NEAR = Flight("ZZ1", "ZZZ1", "Example Air", origin=OSLO, destination=BERLIN)
+
+
+def around(count: int, reach: float) -> RadarPage:
+    """Aircraft spread evenly over the scope."""
+    flights = tuple(
+        Flight(
+            f"ZZ{place}",
+            heading=place * 100 % 360,
+            distance=reach * math.sqrt((place + 0.5) / count),
+            bearing=place * 137.5 % 360,
+        )
+        for place in range(count)
+    )
+    return RadarPage("Radar", flights, reach)
+
+
+@pytest.mark.parametrize("reach", [20, 50, 100, 200])
+@pytest.mark.parametrize("count", [1, 5, 15, 40])
+def test_dots_stay_apart_on_the_scope(count: int, reach: float) -> None:
+    """A crowd is still a number of dots and not a green cloud."""
+    canvas = compose(around(count, reach), CLOCK)
+    scope = Box(0, 0, 64, 44)
+    lit = {
+        (x, y)
+        for y in range(scope.bottom)
+        for x in range(12, 52)  # not the count in the corner
+        if canvas.get(x, y) == DARK.ok
+    }
+    groups = 0
+    while lit:
+        groups += 1
+        edge = [lit.pop()]
+        while edge:
+            x, y = edge.pop()
+            for near in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                if near in lit:
+                    lit.remove(near)
+                    edge.append(near)
+    assert groups >= 0.7 * (count - 1)
+    assert str(count) in words(around(count, reach))
+
+
+def test_radar_names_the_nearest_and_its_route() -> None:
+    """The route is the large line, because a number says little to people."""
+    far = Flight("ZZ2", origin=BERLIN, destination=OSLO, distance=30, bearing=9)
+    page = RadarPage("Radar", (far, replace(NEAR, distance=4.2, bearing=90)), 50)
+    found = marks(page)
+    height = {mark.what: mark.box.h for mark in found}
+    assert height["OSL"] == height["BER"] == 7
+    assert height["ZZ1"] == height["4.2"] == 5
+    assert "ZZ2" not in height
+    where = {mark.what: mark.box.x for mark in found}
+    assert where["OSL"] < where["BER"]
+
+
+@pytest.mark.parametrize(
+    ("flight", "wanted"),
+    [
+        (Flight(callsign="T7ABC"), {"T7ABC"}),
+        (Flight("N/A", "N/A", "Example"), {"EXAMPLE"}),
+        (Flight(), {"NO NAME"}),
+        (Flight("ZZ1", destination=BERLIN), {"TO", "BERLIN", "ZZ1"}),
+        (Flight("ZZ1", origin=BERLIN), {"FROM", "BERLIN", "ZZ1"}),
+        (Flight("ZZ1", origin=Airport("BER")), {"FROM", "BER", "ZZ1"}),
+    ],
+)
+def test_radar_without_a_whole_route(flight: Flight, wanted: set[str]) -> None:
+    """What is known takes the place of what is not."""
+    page = RadarPage("Radar", (replace(flight, distance=9, bearing=0),), 50)
+    assert wanted <= set(words(page))
+    assert "N/A" not in words(page)
+
+
+def test_radar_shows_only_what_is_in_range() -> None:
+    """Areas are square, the scope is round."""
+    page = RadarPage("Radar", (replace(NEAR, distance=51, bearing=45),), 50)
+    assert {"CLEAR SKY", "50", "KM"} == set(words(page))
+
+
+@pytest.mark.parametrize(
+    ("home", "wanted"),
+    [("OSL", ["TO", "BERLIN"]), ("BER", ["FROM", "OSLO"]), ("", ["TO", "BERLIN"])],
+)
+def test_overhead_names_the_city_that_is_not_here(home: str, wanted: list[str]) -> None:
+    """Nobody needs to be told where they live."""
+    found = words(OverheadPage("Overhead", NEAR, home))
+    assert found[found.index(wanted[0]) + 1] == wanted[1]
+
+
+def test_overhead_without_a_route_names_the_aircraft() -> None:
+    """No dashes where the route would be."""
+    page = OverheadPage("Overhead", Flight(callsign="T7ABC", origin=Airport("N/A")))
+    big = max(marks(page), key=lambda mark: mark.box.h * (mark.what != "icon"))
+    assert (big.what, big.box.h) == ("T7ABC", 14)
+    assert "---" not in words(page)
+
+
+def test_overhead_is_not_a_page_of_the_rotation() -> None:
+    """So it has no dot, like a message. The radar has one."""
+    style = Style(page_index=1, page_count=4, show_dots=True)
+    line = (0, 63, 64, 64)
+    assert compose(OverheadPage("O", NEAR), style).image.crop(line).getbbox() is None
+    assert compose(around(5, 50), style).image.crop(line).getbbox() is not None
+
+
+@pytest.mark.parametrize("heading", range(0, 360, 45))
+def test_only_the_tail_wears_the_colour_of_the_airline(heading: int) -> None:
+    """On some headings a wingtip did too."""
+    page = OverheadPage("O", replace(NEAR, airline_code="KM", heading=heading))
+    canvas = compose(page, CLOCK)
+    tail = [
+        (x, y)
+        for y in range(12, 46)
+        for x in range(35, 64)
+        if canvas.get(x, y) == (235, 40, 50)
+    ]
+    assert tail
+    assert max(math.dist(a, b) for a in tail for b in tail) < 15

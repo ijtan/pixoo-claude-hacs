@@ -131,7 +131,63 @@ class MessagePage:
     severity: Severity = Severity.OK
 
 
-type Page = UsagePage | SensorPage | JobPage | MessagePage
+@dataclass(frozen=True, slots=True)
+class Airport:
+    """One end of a flight."""
+
+    code: str = ""
+    city: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Flight:
+    """One aircraft in the air. Where it is, is only told as seen from home."""
+
+    number: str = ""
+    callsign: str = ""
+    airline: str = ""
+    """Short name, such as "Ryanair"."""
+    airline_code: str = ""
+    """IATA code. Only chooses the two colours of the tail."""
+    aircraft_code: str = ""
+    """ICAO type, such as "A20N"."""
+    aircraft: str = ""
+    """Full name of the type, used when the code is missing."""
+    origin: Airport = Airport()
+    destination: Airport = Airport()
+    altitude_ft: float | None = None
+    climb_fpm: float | None = None
+    heading: float | None = None
+    distance: float | None = None
+    """From home, in the unit of the page."""
+    bearing: float | None = None
+    """Direction from home to the aircraft, in degrees."""
+
+
+@dataclass(frozen=True, slots=True)
+class RadarPage:
+    """Every aircraft within a range of home."""
+
+    title: str
+    """Not drawn. The round scope needs the room."""
+    flights: tuple[Flight, ...]
+    reach: float = 50
+    """Distance from home to the outer ring."""
+    unit: str = "km"
+
+
+@dataclass(frozen=True, slots=True)
+class OverheadPage:
+    """The one aircraft above the house."""
+
+    title: str
+    """Not drawn. The airline stands there."""
+    flight: Flight
+    home: str = ""
+    """Code of the local airport. Its end of the route is drawn quieter."""
+
+
+type Page = UsagePage | SensorPage | JobPage | MessagePage | RadarPage | OverheadPage
 
 
 @dataclass(frozen=True, slots=True)

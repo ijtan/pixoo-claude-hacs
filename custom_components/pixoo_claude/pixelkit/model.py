@@ -1,0 +1,155 @@
+"""Pure data passed from the integration to the renderer. No Home Assistant here."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import IntEnum, StrEnum
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from PIL import Image
+
+
+class Severity(IntEnum):
+    """How bad a reading is. Decided by the integration, never by a widget."""
+
+    OK = 0
+    WARN = 1
+    CRITICAL = 2
+
+
+class WidgetKind(StrEnum):
+    """How a reading is drawn. AUTO picks from the data and the slot."""
+
+    AUTO = "auto"
+    BAR = "bar"
+    NUMBER = "number"
+    SPARKLINE = "sparkline"
+    GAUGE = "gauge"
+    STATUS = "status"
+    COUNTDOWN = "countdown"
+
+
+class Layout(StrEnum):
+    """How a sensor page is divided. AUTO picks from the number of readings."""
+
+    AUTO = "auto"
+    HERO = "hero"
+    ROWS = "rows"
+    GRID = "grid"
+
+
+@dataclass(frozen=True, slots=True)
+class Reading:
+    """One value to show, already converted and judged."""
+
+    key: str
+    label: str
+    value: float | None = None
+    text: str | None = None
+    """Word for a non-numeric state, such as "open". Used when value is None."""
+    unit: str = ""
+    precision: int | None = None
+    """Decimals wanted. None lets the widget choose what fits."""
+    minimum: float | None = None
+    maximum: float | None = None
+    warn: float | None = None
+    critical: float | None = None
+    """Levels in the reading's unit, only for drawing marks."""
+    severity: Severity = Severity.OK
+    available: bool = True
+    stale_s: float | None = None
+    """Age of the last known value when the source is unavailable."""
+    remaining_s: float | None = None
+    """Seconds until it ends, for countdowns."""
+    history: tuple[float | None, ...] = ()
+    """Evenly spaced, oldest first. None marks a gap."""
+    icon: str = "none"
+    accent: str = "auto"
+    widget: WidgetKind = WidgetKind.AUTO
+
+
+@dataclass(frozen=True, slots=True)
+class Meter:
+    """A quota. `used` is always percent used; Style decides what is shown."""
+
+    label: str
+    used: float | None
+    resets_in_s: float | None = None
+    pace: float | None = None
+    """Percentage points ahead (+) or behind (-) an even burn."""
+    severity: Severity = Severity.OK
+    stale_s: float | None = None
+    brand: str = "claude"
+
+
+@dataclass(frozen=True, slots=True)
+class UsagePage:
+    """One to four meters."""
+
+    title: str
+    meters: tuple[Meter, ...]
+    brand: str = "claude"
+    highlight: bool = False
+    """Play the attention burst once, for a milestone."""
+
+
+@dataclass(frozen=True, slots=True)
+class SensorPage:
+    """One to four readings."""
+
+    title: str
+    readings: tuple[Reading, ...]
+    layout: Layout = Layout.AUTO
+    highlight: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class JobPage:
+    """Something with an end."""
+
+    title: str
+    state: str
+    progress: float | None = None
+    remaining_s: float | None = None
+    finish_at: str = ""
+    """Clock time already formatted, such as "17:40"."""
+    detail: str = ""
+    icon: str = "none"
+    severity: Severity = Severity.OK
+    done: bool = False
+    readings: tuple[Reading, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class MessagePage:
+    """An alert or a message sent by an automation."""
+
+    title: str
+    text: str = ""
+    icon: str = "none"
+    severity: Severity = Severity.OK
+
+
+type Page = UsagePage | SensorPage | JobPage | MessagePage
+
+
+@dataclass(frozen=True, slots=True)
+class Style:
+    """User choices that apply to every page."""
+
+    theme: str = "dark"
+    show_remaining: bool = False
+    clock: str = ""
+    """Clock text already formatted, or empty for none."""
+    animate: bool = True
+    page_index: int = 0
+    page_count: int = 1
+
+
+@dataclass(frozen=True, slots=True)
+class Rendered:
+    """What the panel should show: play `burst` once, then rest on `still`."""
+
+    still: Image.Image
+    burst: tuple[Image.Image, ...] = field(default=())

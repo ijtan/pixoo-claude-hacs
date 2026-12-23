@@ -204,9 +204,9 @@ def _precision(hass: HomeAssistant, state: State) -> int | None:
     options = entry.options.get("sensor") if entry else None
     if not options:
         return None
+    # Only what the user chose. An integration's suggestion would force "44.0"
+    # into a small tile where the widget knows that "44" reads better.
     precision = options.get("display_precision")
-    if precision is None:
-        precision = options.get("suggested_display_precision")
     return precision if isinstance(precision, int) else None
 
 

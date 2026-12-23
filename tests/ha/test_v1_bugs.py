@@ -162,13 +162,16 @@ async def test_b9_value_keeps_its_unit_and_range(hass, home):
     assert (reading.minimum, reading.maximum) == (10, 40)
 
 
-async def test_b10_precision_follows_the_entity(hass, home):
-    entry = er.async_get(hass).async_get_or_create(
-        "sensor", "demo", "a", suggested_object_id="a"
-    )
-    er.async_get(hass).async_update_entity_options(
-        entry.entity_id, "sensor", {"suggested_display_precision": 1}
-    )
+async def test_b10_precision_is_only_what_the_user_chose(hass, home):
+    registry = er.async_get(hass)
+    for name, options in (
+        ("a", {"display_precision": 1, "suggested_display_precision": 3}),
+        ("b", {"suggested_display_precision": 1}),
+    ):
+        entry = registry.async_get_or_create(
+            "sensor", "demo", name, suggested_object_id=name
+        )
+        registry.async_update_entity_options(entry.entity_id, "sensor", options)
     hass.states.async_set("sensor.a", "12345678.25")
     hass.states.async_set("sensor.b", "0.9215800000000487")
     await home.set_up(sensor("sensor.a"), sensor("sensor.b"))

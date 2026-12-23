@@ -2,15 +2,21 @@
 
 from __future__ import annotations
 
-from collections.abc import Container
 import logging
+import re
 from typing import Any
 
-from homeassistant.config_entries import ConfigSubentry
+from homeassistant.config_entries import (
+    SIGNAL_CONFIG_ENTRY_CHANGED,
+    ConfigEntry,
+    ConfigEntryChange,
+    ConfigSubentry,
+)
 from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.helpers.debounce import Debouncer
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.event import (
     EventStateChangedData,
     async_call_later,
@@ -131,18 +137,17 @@ def async_watch(
     entry.async_on_unload(
         hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, registry_updated)
     )
+
+    @callback
+    def account_changed(_change: ConfigEntryChange, account: ConfigEntry) -> None:
+        # Pages are named after the accounts, and those can be renamed.
+        if account.domain in (CLAUDE_DOMAIN, CODEX_DOMAIN):
+            debouncer.async_schedule_call()
+
+    entry.async_on_unload(
+        async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, account_changed)
+    )
     entry.async_on_unload(async_at_started(hass, checker.async_started))
-
-
-@callback
-def async_forget_issues(
-    hass: HomeAssistant, entry_id: str, keep: Container[str] = ()
-) -> None:
-    """Delete the repair issues of an entry, except the ones to keep."""
-    prefix = f"{entry_id}_"
-    for domain, issue_id in list(ir.async_get(hass).issues):
-        if domain == DOMAIN and issue_id.startswith(prefix) and issue_id not in keep:
-            ir.async_delete_issue(hass, DOMAIN, issue_id)
 
 
 class _Repairs:
@@ -180,20 +185,22 @@ class _Repairs:
         if self._timer is None:
             self._timer = async_call_later(self._hass, MISSING_AFTER, self._async_check)
 
-    def _problems(self) -> dict[str, tuple[str, dict[str, str]]]:
-        """Return issue id -> (translation key, placeholders)."""
-        found: dict[str, tuple[str, dict[str, str]]] = {}
+    def _problems(self) -> dict[str, tuple[str, str, dict[str, str]]]:
+        """Return issue id -> (subentry id, translation key, placeholders)."""
+        found: dict[str, tuple[str, str, dict[str, str]]] = {}
         start = self._entry.entry_id
         for subentry in self._entry.subentries.values():
             for entity_id in configured_entities(subentry):
                 if self._hass.states.get(entity_id) is None:
                     found[f"{start}_missing_{subentry.subentry_id}_{entity_id}"] = (
+                        subentry.subentry_id,
                         "missing_entity",
                         {"entity_id": entity_id, "title": subentry.title},
                     )
         for subentry_id, (old, new) in self._director.unit_problems().items():
             if (stored := self._entry.subentries.get(subentry_id)) is not None:
                 found[f"{start}_unit_{subentry_id}"] = (
+                    subentry_id,
                     "unit_changed",
                     {
                         "entity_id": stored.data[CONF_ENTITY_ID],
@@ -204,21 +211,35 @@ class _Repairs:
                 )
         return found
 
+    def _refresh(self) -> ir.IssuesRefresh:
+        """Begin a check. Issues that it does not touch are deleted at its end.
+
+        They are found by name, because older versions did not link them.
+        """
+        start = re.escape(f"{self._entry.entry_id}_")
+        return ir.async_refresh_issues(self._hass, DOMAIN, issue_id_pattern=start)
+
     @callback
     def _async_clear_solved(self) -> None:
-        async_forget_issues(self._hass, self._entry.entry_id, keep=self._problems())
+        with self._refresh() as refresh:
+            refresh.async_keep(self._problems())
 
     @callback
     def _async_check(self, _now: Any) -> None:
         self._timer = None
-        self._async_clear_solved()
-        for issue_id, (translation_key, placeholders) in self._problems().items():
-            ir.async_create_issue(
-                self._hass,
-                DOMAIN,
-                issue_id,
-                is_fixable=False,
-                severity=ir.IssueSeverity.WARNING,
-                translation_key=translation_key,
-                translation_placeholders={**placeholders, "panel": self._entry.title},
-            )
+        with self._refresh():
+            for issue_id, (subentry_id, key, placeholders) in self._problems().items():
+                ir.async_create_issue(
+                    self._hass,
+                    DOMAIN,
+                    issue_id,
+                    config_entry_id=self._entry.entry_id,
+                    config_subentry_id=subentry_id,
+                    is_fixable=False,
+                    severity=ir.IssueSeverity.WARNING,
+                    translation_key=key,
+                    translation_placeholders={
+                        **placeholders,
+                        "panel": self._entry.title,
+                    },
+                )

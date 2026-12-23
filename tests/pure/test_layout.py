@@ -200,7 +200,8 @@ def test_random_usage_pages() -> None:
     """Any number of meters in any state."""
     dice = random.Random(2)
     used = [None, math.nan, 0, 0.4, 1, 38, 99.6, 100, 101, 1e9, -5]
-    for _ in range(150):
+    for _ in range(300):
+        owners = dice.choices(LABELS, k=2)
         meters = tuple(
             Meter(
                 label=dice.choice(LABELS),
@@ -210,12 +211,26 @@ def test_random_usage_pages() -> None:
                 severity=dice.choice(list(Severity)),
                 stale_s=dice.choice([None, None, 11_000]),
                 brand=dice.choice(["claude", "codex", "", "Other"]),
+                owner=dice.choice(["", "", *owners]),
             )
             for _ in range(dice.randint(0, 5))
         )
         brand = dice.choice(["claude", "codex", ""])
         page = UsagePage(dice.choice(LABELS), meters, brand, dice.random() > 0.7)
         check(page, Style(clock="16:42", show_remaining=dice.random() > 0.5))
+
+
+@pytest.mark.parametrize("first", LABELS)
+@pytest.mark.parametrize("second", ["", "A", "Private", "Living room", "毛衣"])
+def test_two_accounts(first: str, second: str) -> None:
+    """Any two names fit beside the picture, with one or two meters each."""
+    for used, resets, count in ((38, 9000, 2), (100, 286_000, 1), (None, None, 1)):
+        meters = tuple(
+            Meter(label, used, resets, owner=owner)
+            for owner in (first, second or "Work")
+            for label in ("Session", "Week")[:count]
+        )
+        check(UsagePage("Usage", meters))
 
 
 def test_random_job_pages() -> None:

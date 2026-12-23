@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+import re
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -20,6 +22,7 @@ from .const import (
     WEEK_WORTH_SHOWING,
 )
 from .pixelkit.model import Meter, Severity
+from .pixelkit.pages.chrome import name_titles
 from .sources import LastValue, Memory, end_time, number_of, seconds_until, usable
 
 CLAUDE_DOMAIN = "hass_claude_usage"
@@ -59,9 +62,16 @@ class AccountConfig:
 
     key: str
     title: str
+    """What the page is called, for example in the show_page action."""
     brand: str
     meters: tuple[MeterConfig, ...]
     extra: ExtraConfig | None = None
+    heading: str = ""
+    """What the page says at the top, if that is not its title."""
+    alias: str = ""
+    """A second name for the page, which stays when the user renames the account."""
+    owners: tuple[str, ...] = ()
+    """Whose each meter is, when that is not clear by itself."""
 
     def entity_ids(self) -> set[str]:
         """Return every entity this account reads."""
@@ -92,6 +102,70 @@ _METERS: dict[str, tuple[tuple[str, str, str, str], ...]] = {
 _BRANDS = {CLAUDE_DOMAIN: ("claude", "Claude"), CODEX_DOMAIN: ("codex", "Codex")}
 
 
+_BETWEEN = r"[\s:|/\u2013\u2014-]"
+"""What people put between the name of a service and their own."""
+
+
+def _own_name(title: str, service: str) -> tuple[str, str]:
+    """Return what the title of a config entry says about the account, and its plan.
+
+    "Claude Usage (Alex - Max)" gives Alex and Max. Of an e-mail address only the
+    part before the @ is kept.
+    """
+    text = re.sub(r"([^\s@()]+)@[^\s@()]+", r"\1", title).strip()
+    words = rf"{service}(?:\s+usage)?"
+    rest = re.sub(rf"^{words}(?={_BETWEEN}|\(|$)", "", text, flags=re.IGNORECASE)
+    if rest == text:
+        rest = re.sub(rf"\s+{words}$", "", text, flags=re.IGNORECASE)
+    rest = re.sub(rf"^{_BETWEEN}+|{_BETWEEN}+$", "", rest)
+    if rest.startswith("(") and rest.endswith(")"):
+        rest = rest[1:-1].strip()
+    if found := re.fullmatch(r"(.+?) - (Max|Pro)", rest):
+        return found[1], found[2]
+    return rest, ""
+
+
+def _with_names(
+    accounts: list[AccountConfig], titles: list[str], service: str
+) -> tuple[AccountConfig, ...]:
+    """Tell several accounts of one service apart by the user's own names."""
+    if len(accounts) < 2:
+        return tuple(accounts)
+    found = [_own_name(title, service) for title in titles]
+    alike = Counter(name.casefold() for name, _ in found)
+    names: list[str] = []
+    for number, (name, plan) in enumerate(found, 1):
+        with_plan = plan and alike[name.casefold()] > 1
+        own = f"{name} {plan}" if with_plan else name or str(number)
+        names.append(_unused(own, names))
+    headings = name_titles(names)
+    result = []
+    for number, account in enumerate(accounts):
+        own, name = found[number][0], names[number]
+        numbered = f"{service} {number + 1}" if number else service
+        title = f"{service} {name}" if own or number else service
+        result.append(
+            replace(
+                account,
+                title=title,
+                heading=headings[number] if own else title,
+                alias=numbered,
+                owners=(name,) * len(account.meters),
+            )
+        )
+    return tuple(result)
+
+
+def _unused(name: str, used: Iterable[str]) -> str:
+    """Return the name, with a number behind it if it is taken."""
+    taken = {other.casefold() for other in used}
+    result, number = name, 1
+    while result.casefold() in taken:
+        number += 1
+        result = f"{name} {number}"
+    return result
+
+
 def find_accounts(hass: HomeAssistant, domain: str) -> tuple[AccountConfig, ...]:
     """Find the accounts of a usage integration through the entity registry.
 
@@ -101,6 +175,7 @@ def find_accounts(hass: HomeAssistant, domain: str) -> tuple[AccountConfig, ...]
     registry = er.async_get(hass)
     brand, name = _BRANDS[domain]
     accounts: list[AccountConfig] = []
+    titles: list[str] = []
     for entry in hass.config_entries.async_entries(domain):
         found: dict[str, str] = {}
         prefixes = [f"{part}_" for part in (entry.entry_id, entry.unique_id) if part]
@@ -139,25 +214,33 @@ def find_accounts(hass: HomeAssistant, domain: str) -> tuple[AccountConfig, ...]
                 found.get("extra_usage_credits"),
                 found.get("extra_usage_limit"),
             )
-        number = len(accounts) + 1
+        titles.append(entry.title)
         accounts.append(
             AccountConfig(
                 key=f"{brand}:{entry.entry_id}",
-                title=name if number == 1 else f"{name} {number}",
+                title=name,
                 brand=brand,
                 meters=meters,
                 extra=extra,
             )
         )
-    return tuple(accounts)
+    return _with_names(accounts, titles, name)
 
 
 def combined(accounts: tuple[AccountConfig, ...]) -> tuple[AccountConfig, ...]:
-    """Put the meters of all accounts on one page, if they fit."""
+    """Put the meters of two accounts on one page, if they fit.
+
+    With more, there is no room to say whose each meter is.
+    """
     meters = tuple(meter for account in accounts for meter in account.meters)
-    if len(accounts) < 2 or len(meters) > MAX_PER_PAGE:
+    if len(accounts) != 2 or len(meters) > MAX_PER_PAGE:
         return accounts
-    return (AccountConfig("usage", "Usage", accounts[0].brand, meters),)
+    owners = tuple(
+        owner
+        for account in accounts
+        for owner in account.owners or (account.title,) * len(account.meters)
+    )
+    return (AccountConfig("usage", "Usage", accounts[0].brand, meters, owners=owners),)
 
 
 def account_from_config(
@@ -276,6 +359,7 @@ class UsageSource:
             severity=self._severity(used if stale is None else None),
             stale_s=stale,
             brand=config.brand,
+            owner=self.config.owners[index] if self.config.owners else "",
         )
 
     def in_use(self) -> bool:
@@ -321,6 +405,7 @@ class UsageSource:
             used=used,
             severity=self._severity(used),
             brand=self.config.brand,
+            owner=self.config.owners[0] if self.config.owners else "",
         )
 
 

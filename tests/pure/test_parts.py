@@ -80,6 +80,26 @@ def test_shorten(raw: str, width: int, shown: str) -> None:
     assert text.shorten(raw, fonts.SMALL, width) == shown
 
 
+@pytest.mark.parametrize(
+    ("names", "width", "shown"),
+    [
+        (["Alex", "Work"], 28, ["ALEX", "WORK"]),
+        (["Personal", "Work"], 28, ["PERSON.", "WORK"]),
+        # Alike at the start, or once they are cut.
+        (["Alex", "Alex Work"], 28, ["ALEX", "WORK"]),
+        (["Alex Example", "Alex Sample"], 28, ["EXAMPL.", "SAMPLE"]),
+        (["Personality", "Personalities"], 28, ["PERSON.", "PERSO. 2"]),
+        (["Alex", "alex", "Sam"], 28, ["ALEX", "ALEX 2", "SAM"]),
+        (["毛衣", "手袋"], 28, ["1", "2"]),
+        (["", "Alex"], 28, ["1", "ALEX"]),
+        ([], 28, []),
+    ],
+)
+def test_tell_apart(names: list[str], width: int, shown: list[str]) -> None:
+    """Names stay short and never look the same."""
+    assert text.tell_apart(names, fonts.SMALL, width) == shown
+
+
 def test_wrap_leaves_no_word_alone() -> None:
     """Lines come out even."""
     lines, whole = text.wrap("3.4 kW for 5 minutes", fonts.MEDIUM, 60, 2)

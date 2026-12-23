@@ -90,6 +90,8 @@ Choose the gear on the integration page.
 | **Sensors per automatic page** | 2 | For sensors that you did not put on a page |
 | **Divoom channel when nothing is going on** | Off | Hides usage pages you are not using. When no page is left, the panel shows its own channel |
 
+With several accounts of the same service, each page is called after the name of the account's entry, such as `Claude Usage (Alex)`. Rename the entry to change it. Two accounts also fit on one page, with their names at the top. With three or more, each keeps its own page.
+
 **Alerts**
 
 | Option | Default | What it does |

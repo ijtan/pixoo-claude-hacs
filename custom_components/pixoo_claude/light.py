@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from homeassistant.components.light import ATTR_BRIGHTNESS, ColorMode, LightEntity
+from homeassistant.components.light import ColorMode, LightEntity, LightServiceArgument
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -50,9 +50,9 @@ class PixooScreen(PixooEntity, LightEntity):
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Set the brightness and switch the screen on."""
         try:
-            if ATTR_BRIGHTNESS in kwargs:
+            if (brightness := kwargs.get(LightServiceArgument.BRIGHTNESS)) is not None:
                 await self._controller.async_set_brightness(
-                    round(brightness_to_value(SCALE, kwargs[ATTR_BRIGHTNESS]))
+                    round(brightness_to_value(SCALE, brightness))
                 )
             if not self.is_on:
                 await self._controller.async_set_screen(True)

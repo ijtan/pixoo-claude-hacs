@@ -49,7 +49,7 @@
         "data_description": {
           "claude_enabled": "Appears by itself when the Claude Usage integration is installed.",
           "codex_enabled": "Appears by itself when the Codex Usage integration is installed.",
-          "combine_usage": "Saves a page, with smaller text.",
+          "combine_usage": "Saves a page, with smaller text. Also works for two accounts of the same service.",
           "invert": "Colours still follow what is used, so a nearly empty bar is red.",
           "page_seconds": "A page can have its own time.",
           "bars_per_page": "Sensors that you did not put on a page share automatic pages.",
@@ -67,8 +67,10 @@
             },
             "data_description": {
               "alert_priority": "Once per alert. After that the page stays in the rotation, in red.",
+              "alert_seconds": "After this the pages take turns again.",
               "alert_cooldown": "A sensor that keeps crossing its level takes over at most this often. The page still turns red at once.",
-              "highlights": "Shows the usage page once when a level is passed."
+              "highlights": "Shows the usage page once when a level is passed.",
+              "flash_threshold": "From here a usage bar is red. It is amber from 75 %."
             }
           },
           "look": {
@@ -80,6 +82,9 @@
               "dance": "Animate pages"
             },
             "data_description": {
+              "theme": "Used on every page. Warnings and alerts keep a colour of their own.",
+              "show_clock": "In the top right corner, on pages with room for it.",
+              "page_dots": "A line along the bottom edge shows which page this is.",
               "dance": "Plays a short animation each time a page appears. Alerts are animated either way."
             }
           }
@@ -140,6 +145,7 @@
                 "hold_minutes": "Only after"
               },
               "data_description": {
+                "direction": "High values for a temperature that must not rise, low values for a battery that must not run out.",
                 "warn": "Changes the colour.",
                 "critical": "Turns red and can take over the panel.",
                 "margin": "Keeps an alert from switching on and off around the level. Leave empty for a sensible value.",
@@ -160,9 +166,12 @@
                 "zero_is_off": "Zero means off"
               },
               "data_description": {
+                "icon": "Shown next to the name or the value, where there is room.",
+                "color": "Used while all is well. Warnings and alerts keep their own colours.",
                 "unit": "Leave empty to use the entity's unit.",
                 "precision": "Leave empty to use the entity's setting.",
                 "min_value": "Leave both empty if the value has no fixed range.",
+                "max_value": "For example, 100 for a percentage.",
                 "history_hours": "Trend lines need the recorder.",
                 "zero_is_off": "For devices that report 0 when they are switched off. Shows off, without an alert."
               }
@@ -206,6 +215,7 @@
             "layout": "Layout"
           },
           "data_description": {
+            "title": "Shown at the top of the page. The show page action uses it too.",
             "sensors": "Up to four, shown in the order you pick them.",
             "layout": "Automatic follows the number of sensors."
           },
@@ -228,6 +238,9 @@
           "data": {
             "title": "Title"
           },
+          "data_description": {
+            "title": "Shown at the top of the page. The show page action uses it too."
+          },
           "sections": {
             "meter_1": {
               "name": "Meter 1",
@@ -239,6 +252,7 @@
               },
               "data_description": {
                 "entity_id": "An entity that goes from 0 to 100.",
+                "label": "Leave empty to use the name of the entity.",
                 "reset_entity": "Optional. An entity with the time of the next reset, or the time left.",
                 "counts_left": "Turn on if 100 means unused."
               }
@@ -253,6 +267,7 @@
               },
               "data_description": {
                 "entity_id": "Leave empty if you do not need this meter.",
+                "label": "Leave empty to use the name of the entity.",
                 "reset_entity": "Optional. An entity with the time of the next reset, or the time left.",
                 "counts_left": "Turn on if 100 means unused."
               }
@@ -267,6 +282,7 @@
               },
               "data_description": {
                 "entity_id": "Leave empty if you do not need this meter.",
+                "label": "Leave empty to use the name of the entity.",
                 "reset_entity": "Optional. An entity with the time of the next reset, or the time left.",
                 "counts_left": "Turn on if 100 means unused."
               }
@@ -281,6 +297,7 @@
               },
               "data_description": {
                 "entity_id": "Leave empty if you do not need this meter.",
+                "label": "Leave empty to use the name of the entity.",
                 "reset_entity": "Optional. An entity with the time of the next reset, or the time left.",
                 "counts_left": "Turn on if 100 means unused."
               }
@@ -309,6 +326,7 @@
             "finish_entity": "Finishes at"
           },
           "data_description": {
+            "title": "Shown at the top of the page. The show page action uses it too.",
             "state_entity": "Says whether the job runs. You choose which states count in the next step.",
             "progress_entity": "A percentage.",
             "remaining_entity": "A duration, or a timer.",
@@ -324,7 +342,9 @@
                 "sensors": "Sensors on this page"
               },
               "data_description": {
+                "icon": "Shown next to the title.",
                 "detail_entity": "For example, the name of the print or the current layer.",
+                "done_minutes": "How long the page stays after the end.",
                 "sensors": "Up to two of your sensors. They are then only shown with the job."
               }
             },
@@ -376,6 +396,10 @@
           "data": {
             "active_states": "The job runs while {job} is",
             "show_states": "Show the page while {condition} is"
+          },
+          "data_description": {
+            "active_states": "The page appears in these states.",
+            "show_states": "In any other state the page is hidden."
           }
         }
       },

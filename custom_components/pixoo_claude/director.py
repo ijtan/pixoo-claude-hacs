@@ -92,6 +92,12 @@ class PageSource:
     show_entity: str | None = None
     show_states: frozenset[str] = frozenset()
     sensors: tuple[SensorSource, ...] = ()
+    alias: str = ""
+
+    def is_called(self, name: str) -> bool:
+        """Return True if this is a name for the page."""
+        names = (self.name, self.key, self.alias)
+        return name.strip().casefold() in [known.casefold() for known in names if known]
 
 
 class Reason(StrEnum):
@@ -223,9 +229,10 @@ class Director:
             meters = source.meters()
             if not meters:
                 return None
-            return UsagePage(title=account.title, meters=meters, brand=account.brand)
+            title = account.heading or account.title
+            return UsagePage(title=title, meters=meters, brand=account.brand)
 
-        page = PageSource(account.key, account.title, dwell, build)
+        page = PageSource(account.key, account.title, dwell, build, alias=account.alias)
         self._pages.append(page)
         return page
 
@@ -529,12 +536,7 @@ class Director:
 
     def show_page(self, name: str, seconds: float | None) -> bool:
         """Show a page now, also when it is hidden. False if it has no content."""
-        wanted = name.strip().casefold()
-        page = next(
-            page
-            for page in self._pages
-            if wanted in (page.name.casefold(), page.key.casefold())
-        )
+        page = next(page for page in self._pages if page.is_called(name))
         if self._safely(page.name, page.build, self._now()) is None:
             return False
         self._fronts = [f for f in self._fronts if f.reason is not Reason.REQUEST]
@@ -543,11 +545,7 @@ class Director:
 
     def has_page(self, name: str) -> bool:
         """Return True if a page has this name."""
-        wanted = name.strip().casefold()
-        return any(
-            wanted in (page.name.casefold(), page.key.casefold())
-            for page in self._pages
-        )
+        return any(page.is_called(name) for page in self._pages)
 
     # Scene source for the controller
 

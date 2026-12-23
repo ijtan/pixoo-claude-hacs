@@ -19,7 +19,7 @@ from .migration import migrate_1_1
 from .models import PixooConfigEntry, PixooData
 from .services import async_setup_services
 from .sources import Memory
-from .watch import async_forget_issues, async_watch
+from .watch import async_watch
 
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.IMAGE, Platform.LIGHT]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -87,7 +87,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: PixooConfigEntry) -> bo
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Give the screen back when the integration is removed."""
     hass.data.get(_MEMORIES, {}).pop(entry.entry_id, None)
-    async_forget_issues(hass, entry.entry_id)
     try:
         client = PixooClient(
             async_get_clientsession(hass),

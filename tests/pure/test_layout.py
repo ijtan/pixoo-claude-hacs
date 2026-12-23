@@ -235,10 +235,13 @@ def test_random_job_pages() -> None:
         check(page, Style(clock=dice.choice(["", "16:42"])))
 
 
-def test_messages() -> None:
+TEXTS = [*LABELS, "3.4 kW for 5 minutes", "word " * 80, "Ω" * 90]
+
+
+@pytest.mark.parametrize("title", TEXTS, ids=range(len(TEXTS)))
+def test_messages(title: str) -> None:
     """Titles and texts of any length."""
-    texts = [*LABELS, "3.4 kW for 5 minutes", "word " * 80, "Ω" * 90]
-    for title, text, icon in itertools.product(texts, texts, ("none", "bolt")):
+    for text, icon in itertools.product(TEXTS, ("none", "bolt")):
         check(MessagePage(title, text, icon, Severity.WARN))
 
 

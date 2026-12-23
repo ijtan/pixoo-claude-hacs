@@ -38,4 +38,4 @@ The first line of each commit becomes a line in the [release notes](https://gith
 
 ## License
 
-This project is licensed under [CC BY-NC-SA 4.0](LICENSE). What you contribute is shared under the same license.
+What you contribute is shared under the [license](LICENSE) of this project.

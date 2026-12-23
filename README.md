@@ -9,7 +9,6 @@
   <a href="https://github.com/ijtan/pixoo-claude-hacs/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ijtan/pixoo-claude-hacs"></a>
   <a href="#install"><img alt="Oldest Home Assistant version that works" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fijtan%2Fpixoo-claude-hacs%2Fmain%2Fhacs.json&query=%24.homeassistant&label=Home%20Assistant&suffix=%2B&logo=homeassistant&logoColor=white&color=18bcf2"></a>
   <a href="https://github.com/ijtan/pixoo-claude-hacs/actions/workflows/release.yml"><img alt="Tests of the latest release" src="https://img.shields.io/github/actions/workflow/status/ijtan/pixoo-claude-hacs/release.yml?branch=main&label=release%20tests"></a>
-  <a href="#license"><img alt="License: CC BY-NC-SA 4.0" src="https://img.shields.io/badge/license-CC%20BY--NC--SA%204.0-blue"></a>
 </p>
 
 <p align="center">
@@ -115,15 +114,5 @@ Choose the gear on the integration page for the colours, the time per page, the 
 | [Widgets and themes](docs/widgets.md) | Design pages on your computer, without a panel |
 | [Design](docs/DESIGN.md) and [ideas](docs/ideas.md) | How it works inside, and why |
 | [Contributing](CONTRIBUTING.md) | Set up, test and release |
-
-## License
-
-© Ethan Zammit. [CC BY-NC-SA 4.0](LICENSE) ([summary](https://creativecommons.org/licenses/by-nc-sa/4.0/)). You may use, change and share it, as long as you:
-
-- do not use it commercially,
-- credit this project, link to it and say what you changed,
-- share your version under the same license.
-
-The names and logos of Claude, Anthropic, OpenAI, Codex and Divoom are not covered. They belong to their owners.
 
 Not affiliated with Anthropic, OpenAI or Divoom. Claude is a trademark of Anthropic.

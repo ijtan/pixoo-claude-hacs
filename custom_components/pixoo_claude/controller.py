@@ -250,7 +250,6 @@ class Controller:
         scene = self._source.scene(now)
         slot = self._choose(scene, now)
         if slot is None:
-            self._came_through()
             return min(
                 await self._show_nothing(now), scene.next_change or self._poll_at
             )
@@ -385,13 +384,12 @@ class Controller:
 
     async def _show_nothing(self, now: float) -> float:
         """Give the screen back to the panel, once."""
-        if self._handed_over:
-            return self._poll_at
         if self._idle_since is None:
             self._idle_since = now
         due = self._idle_since + IDLE_GRACE
-        if now < due:
-            return due
+        if self._handed_over or now < due:
+            self._came_through()
+            return self._poll_at if self._handed_over else due
         await self._client.async_set_channel(CHANNEL_CLOUD)
         self._came_through()
         self._handed_over = True

@@ -380,6 +380,18 @@ async def test_nothing_to_show_gives_the_screen_back_once(rig):
     assert len(r.panel.uploads) == 2
 
 
+async def test_panel_that_does_not_take_the_screen_back(rig, caplog):
+    r = await rig()
+    r.panel.fail_commands = {"Channel/SetIndex"}
+    await r.clock.advance(600)
+    assert len(r.panel.commands("Channel/SetIndex")) < 30
+    assert caplog.text.count("cannot be reached") == 1
+    assert r.worker.online is False
+    r.panel.fail_commands = set()
+    await r.clock.advance(30)
+    assert r.worker.online is True
+
+
 async def test_screen_off_stops_pushing(rig):
     r = await rig(slot("a", dwell=3), slot("b", dwell=3))
     await r.worker.async_set_screen(False)

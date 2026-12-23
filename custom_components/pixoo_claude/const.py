@@ -29,6 +29,7 @@ CONF_ALERT_SECONDS: Final = "alert_seconds"
 CONF_ALERT_COOLDOWN: Final = "alert_cooldown"
 CONF_HIGHLIGHTS: Final = "highlights"
 CONF_THEME: Final = "theme"
+CONF_PAGE_DOTS: Final = "page_dots"
 CONF_COMBINE_USAGE: Final = "combine_usage"
 
 DEFAULT_OPTIONS: Final[dict[str, object]] = {
@@ -47,6 +48,7 @@ DEFAULT_OPTIONS: Final[dict[str, object]] = {
     CONF_BARS_PER_PAGE: 2,
     CONF_SHOW_CLOCK: True,
     CONF_THEME: "dark",
+    CONF_PAGE_DOTS: False,
 }
 
 # Sensor subentry, version 1.1

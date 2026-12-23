@@ -72,6 +72,7 @@ from .const import (
     CONF_METERS,
     CONF_MIN,
     CONF_NAME,
+    CONF_PAGE_DOTS,
     CONF_PAGE_SECONDS,
     CONF_PRECISION,
     CONF_PROGRESS_ENTITY,
@@ -317,6 +318,7 @@ OPTIONS_SCHEMA = vol.Schema(
                 {
                     vol.Required(CONF_THEME): _choice(list(THEME_NAMES), "theme"),
                     vol.Required(CONF_SHOW_CLOCK): BooleanSelector(),
+                    vol.Required(CONF_PAGE_DOTS): BooleanSelector(),
                     vol.Required(CONF_DANCE): BooleanSelector(),
                 }
             )

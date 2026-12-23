@@ -252,7 +252,12 @@ async def test_b17_options_work_while_the_panel_is_off(hass, home):
             "highlights": True,
             "flash_threshold": 90,
         },
-        "look": {"theme": "dark", "show_clock": False, "dance": False},
+        "look": {
+            "theme": "dark",
+            "show_clock": False,
+            "page_dots": True,
+            "dance": False,
+        },
     }
     result = await hass.config_entries.options.async_configure(flow["flow_id"], data)
     assert result["type"] == "create_entry"

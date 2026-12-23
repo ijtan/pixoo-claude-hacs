@@ -76,6 +76,7 @@
             "data": {
               "theme": "Colours",
               "show_clock": "Show the clock",
+              "page_dots": "Show a dot for each page",
               "dance": "Animate pages"
             },
             "data_description": {

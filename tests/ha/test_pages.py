@@ -23,6 +23,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from .conftest import page, sensor
+from .fakes import Painter
 from .test_v1_bugs import usage_entity
 
 
@@ -737,6 +738,20 @@ async def test_picture_changes_at_most_once_a_minute_by_itself(hass, home):
         await home.wait(10)
     assert len(home.panel.uploads) - count <= 11
     assert session
+
+
+@pytest.mark.parametrize("options", [{}, {"page_dots": True}])
+async def test_page_dots_are_a_choice(hass, home, monkeypatch, options):
+    styles = []
+
+    async def paint(self, page, style):
+        styles.append(style)
+        return await original(self, page, style)
+
+    original = Painter.__call__
+    monkeypatch.setattr(Painter, "__call__", paint)
+    await home.set_up(sensor("sensor.a"), **options)
+    assert {style.show_dots for style in styles} == {bool(options)}
 
 
 async def test_worker_ignores_entities_it_does_not_use(hass, home):

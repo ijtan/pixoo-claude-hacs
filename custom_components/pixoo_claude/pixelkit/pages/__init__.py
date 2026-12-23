@@ -1,0 +1,42 @@
+"""Whole pages, one module each: ``frames(page)`` and ``draw(...)``."""
+
+from __future__ import annotations
+
+from ..canvas import Canvas
+from ..model import JobPage, MessagePage, Page, SensorPage, Style, UsagePage
+from ..theme import get_theme
+from . import job, message, sensors, usage
+from .chrome import draw_dots
+
+__all__ = ["compose", "count_frames"]
+
+
+def compose(page: Page, style: Style, phase: int | None = None) -> Canvas:
+    """Draw a page: the still, or frame ``phase`` of its burst."""
+    canvas = Canvas()
+    theme = get_theme(style.theme)
+    match page:
+        case UsagePage():
+            usage.draw(canvas, page, style, theme, phase)
+        case SensorPage():
+            sensors.draw(canvas, page, style, theme, phase)
+        case JobPage():
+            job.draw(canvas, page, style, theme, phase)
+        case MessagePage():
+            message.draw(canvas, page, style, theme, phase)
+            return canvas
+    draw_dots(canvas, style, theme)
+    return canvas
+
+
+def count_frames(page: Page) -> int:
+    """How many moving frames a page wants before its still."""
+    match page:
+        case UsagePage():
+            return usage.frames(page)
+        case SensorPage():
+            return sensors.frames(page)
+        case JobPage():
+            return job.frames(page)
+        case MessagePage():
+            return message.frames(page)

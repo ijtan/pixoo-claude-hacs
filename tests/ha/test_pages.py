@@ -692,6 +692,28 @@ async def test_paused_job_does_not_count_down(hass, home):
     assert (home.page.remaining_s, home.page.finish_at) == (3600, "")
 
 
+async def test_pause_that_was_not_chosen_is_not_the_end(hass, home):
+    """A paused print was shown as done, 100 %."""
+    hass.states.async_set("sensor.printer", "running")
+    hass.states.async_set("sensor.progress", "40")
+    await home.set_up(
+        page(
+            "Print",
+            "job",
+            state_entity="sensor.printer",
+            active_states=["running"],
+            progress_entity="sensor.progress",
+        )
+    )
+    await home.state("sensor.printer", "paused")
+    await home.wait(1800)
+    assert (home.page.state, home.page.progress) == ("paused", 40)
+    assert not home.page.done
+    await home.state("sensor.printer", "finish")
+    await home.wait(10)
+    assert home.page.done
+
+
 async def test_job_survives_a_short_gap(hass, home):
     hass.states.async_set("sensor.printer", "running")
     await home.set_up(

@@ -104,7 +104,9 @@ class JobSource:
             if state is None:
                 return None
             if self._active:
-                return state.state.casefold() in self._active
+                word = state.state.casefold()
+                # A job that waits has not ended, also when nobody chose the word.
+                return word in self._active or (self._job.running and word in PAUSED)
             return state.state.casefold() == "on"
         progress = number_of(self._hass, self._progress_entity)
         if progress is not None:

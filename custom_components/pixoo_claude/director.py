@@ -64,6 +64,8 @@ from .usage import (
     has_data,
 )
 
+SHORTEST_FRONT = 5.0
+"""An alert that ends at once still stays this long, so pages do not flip."""
 UNSEEN_LIMIT = 120.0
 """How long a message waits for a panel that is off or offline."""
 
@@ -107,11 +109,12 @@ class Front:
 
     def is_over(self, now: float) -> bool:
         """Return True when it had its time or is not needed any more."""
-        if not self.needed(now):
-            return True
         if self.until is not None:
-            return now >= self.until
-        return self.expires and now >= self.created + UNSEEN_LIMIT
+            seen_enough = now >= self.until - self.seconds + SHORTEST_FRONT
+            return now >= self.until or (seen_enough and not self.needed(now))
+        if self.expires and now >= self.created + UNSEEN_LIMIT:
+            return True
+        return not self.needed(now)
 
 
 class Director:

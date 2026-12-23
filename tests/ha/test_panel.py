@@ -2,8 +2,9 @@
 
 import base64
 
-from .fakes import FakePanel, Painter, flickers
 from custom_components.pixoo_claude.pixelkit.model import MessagePage, Style
+
+from .fakes import FakePanel, Painter, flickers
 
 
 class Time:

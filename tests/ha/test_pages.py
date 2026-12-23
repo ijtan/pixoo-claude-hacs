@@ -1,0 +1,543 @@
+"""What ends up on the panel for a configuration and a set of states."""
+
+from datetime import timedelta
+
+import pytest
+from pytest_homeassistant.common import MockConfigEntry
+
+from custom_components.pixoo_claude.pixelkit.model import (
+    JobPage,
+    Layout,
+    SensorPage,
+    Severity,
+    UsagePage,
+    WidgetKind,
+)
+from homeassistant.const import EVENT_STATE_CHANGED
+from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
+
+from .conftest import page, sensor
+from .test_v1_bugs import usage_entity
+
+
+def soon(**delta):
+    return (dt_util.utcnow() + timedelta(**delta)).isoformat()
+
+
+def codex_entity(hass, key, state=None, *, uid=None):
+    entry = hass.config_entries.async_get_entry("codex")
+    if entry is None:
+        entry = MockConfigEntry(
+            domain="codex_usage", entry_id="codex", unique_id="account-1"
+        )
+        entry.add_to_hass(hass)
+    entity = er.async_get(hass).async_get_or_create(
+        "sensor", "codex_usage", uid or f"account-1_{key}", config_entry=entry
+    )
+    if state is not None:
+        hass.states.async_set(entity.entity_id, state)
+    return entity.entity_id
+
+
+# Sensors
+
+
+@pytest.mark.parametrize(
+    ("state", "attributes", "expected"),
+    [
+        ("12.5", {"unit_of_measurement": "W"}, {"value": 12.5, "unit": "W"}),
+        ("-3", {}, {"value": -3.0}),
+        ("45", {"unit_of_measurement": "%"}, {"minimum": 0.0, "maximum": 100.0}),
+        ("heating", {}, {"text": "heating", "value": None}),
+        ("unknown", {}, {"available": False, "value": None}),
+        ("Invalid value", {"state_class": "measurement"}, {"available": False}),
+        ("", {}, {"available": False}),
+        (
+            "2026-12-01T11:30:20+00:00",
+            {"device_class": "timestamp"},
+            {"remaining_s": 9000.0, "value": None},
+        ),
+        (
+            "2026-12-01T07:00:00+00:00",
+            {"device_class": "timestamp"},
+            {"remaining_s": 0.0},
+        ),
+        ("not a time", {"device_class": "timestamp"}, {"text": "not a time"}),
+    ],
+)
+async def test_any_state_becomes_a_reading(hass, home, state, attributes, expected):
+    hass.states.async_set("sensor.a", state, attributes)
+    await home.set_up(sensor("sensor.a"))
+    reading = home.page.readings[0]
+    for key, value in expected.items():
+        assert getattr(reading, key) == value, key
+
+
+async def test_missing_entity_keeps_its_place(hass, home):
+    hass.states.async_set("sensor.b", "2")
+    await home.set_up(sensor("sensor.gone"), sensor("sensor.b"))
+    assert [r.available for r in home.page.readings] == [False, True]
+
+
+async def test_binary_sensor_words_come_from_home_assistant(hass, home):
+    from homeassistant.setup import async_setup_component
+
+    assert await async_setup_component(hass, "binary_sensor", {})
+    hass.states.async_set("binary_sensor.door", "on", {"device_class": "door"})
+    await home.set_up(sensor("binary_sensor.door", alert_states=["on"]))
+    reading = home.page.readings[0]
+    assert (reading.text, reading.severity) == ("Open", Severity.CRITICAL)
+
+
+async def test_countdown_from_a_duration(hass, home):
+    hass.states.async_set("sensor.a", "1.5", {"unit_of_measurement": "h"})
+    await home.set_up(sensor("sensor.a", widget="countdown"))
+    assert home.page.readings[0].remaining_s == 5400
+    await home.wait(600)
+    assert home.page.readings[0].remaining_s == 4800
+
+
+async def test_countdown_from_a_timer(hass, home):
+    hass.states.async_set("timer.tea", "active", {"finishes_at": soon(minutes=5)})
+    await home.set_up(sensor("timer.tea"))
+    assert home.page.readings[0].remaining_s == 300
+    await home.state("timer.tea", "idle")
+    assert home.page.readings[0].text == "idle"
+
+
+async def test_zero_means_off(hass, home):
+    hass.states.async_set("sensor.disk", "0", {"unit_of_measurement": "°C"})
+    await home.set_up(
+        sensor("sensor.disk", zero_is_off=True, critical=5, direction="low")
+    )
+    reading = home.page.readings[0]
+    assert (reading.text, reading.value, reading.unit) == ("off", None, "")
+    assert reading.severity is Severity.OK
+
+
+async def test_short_spike_is_ignored_with_a_hold_time(hass, home):
+    hass.states.async_set("sensor.power", "50")
+    hass.states.async_set("sensor.other", "1")
+    await home.set_up(
+        sensor("sensor.power", critical=60, hold_minutes=5),
+        sensor("sensor.other"),
+        bars_per_page=1,
+    )
+    start = home.clock.now()
+    await home.state("sensor.power", 90)
+    await home.wait(240)
+    await home.state("sensor.power", 50)
+    await home.state("sensor.power", 90)
+    await home.wait(280)
+    shown = home.seen_since(start)
+    assert not any(p.highlight for p in shown)
+    assert all(r.severity is Severity.OK for p in shown for r in p.readings)
+    await home.wait(20)
+    assert home.page.highlight
+    assert home.page.readings[0].severity is Severity.CRITICAL
+
+
+# Alerts
+
+
+async def test_critical_takes_over_once_with_its_whole_page(hass, home):
+    for name in "abcd":
+        hass.states.async_set(f"sensor.{name}", "10")
+    await home.set_up(
+        *(sensor(f"sensor.{name}", critical=50) for name in "abcd"), alert_seconds=30
+    )
+    start = home.clock.now()
+    await home.state("sensor.d", 60)
+    assert [r.label for r in home.page.readings] == ["sensor.c", "sensor.d"]
+    assert home.page.highlight
+    await home.wait(20)
+    assert home.page.highlight
+    await home.wait(20)
+    assert not home.page.highlight
+    again = home.clock.now()
+    await home.wait(120)
+    shown = home.seen_since(again)
+    assert not any(p.highlight for p in shown), "only once"
+    assert {p.readings[0].label for p in shown} == {"sensor.a", "sensor.c"}
+    assert home.clock.now() > start
+    await home.state("sensor.d", 10)
+    await home.state("sensor.d", 60)
+    assert home.page.highlight, "a new alert counts again"
+
+
+async def test_warning_does_not_take_over(hass, home):
+    for name in "ab":
+        hass.states.async_set(f"sensor.{name}", "10")
+    await home.set_up(
+        sensor("sensor.a"), sensor("sensor.b", warn=50, critical=90), bars_per_page=1
+    )
+    start = home.clock.now()
+    await home.state("sensor.b", 60)
+    await home.wait(30)
+    shown = home.seen_since(start)
+    assert not any(p.highlight for p in shown)
+    assert Severity.WARN in {p.readings[0].severity for p in shown}
+
+
+async def test_takeover_can_be_switched_off(hass, home):
+    hass.states.async_set("sensor.a", "10")
+    await home.set_up(sensor("sensor.a", critical=50), alert_priority=False)
+    await home.state("sensor.a", 60)
+    assert not home.page.highlight
+    assert home.page.readings[0].severity is Severity.CRITICAL
+
+
+async def test_alert_that_blinks_out_does_not_come_back(hass, home):
+    """An unavailable source must not repeat an alert when it returns."""
+    hass.states.async_set("sensor.a", "10")
+    await home.set_up(sensor("sensor.a", critical=50), alert_seconds=10)
+    await home.state("sensor.a", 60)
+    await home.wait(20)
+    start = home.clock.now()
+    await home.state("sensor.a", "unavailable")
+    await home.state("sensor.a", 60)
+    await home.wait(30)
+    assert not any(p.highlight for p in home.seen_since(start))
+
+
+async def test_reload_does_not_repeat_an_alert(hass, home):
+    hass.states.async_set("sensor.a", "60")
+    await home.set_up(sensor("sensor.a", critical=50), alert_seconds=10)
+    await home.wait(20)
+    start = home.clock.now()
+    hass.config_entries.async_update_entry(home.entry, options={"page_seconds": 9})
+    await hass.async_block_till_done()
+    await home.wait(30)
+    assert not any(p.highlight for p in home.seen_since(start))
+
+
+# Usage
+
+
+async def test_claude_and_codex_pages(hass, home):
+    usage_entity(hass, "session_usage_percent", state="30")
+    usage_entity(hass, "week_usage_percent", state="60")
+    usage_entity(hass, "week_usage_pace", state="-7.9")
+    usage_entity(hass, "session_reset_time", state=soon(hours=2, seconds=1))
+    codex_entity(hass, "five_hour_usage", "0.0")
+    codex_entity(hass, "five_hour_reset", soon(hours=5))
+    codex_entity(hass, "weekly_usage", "76.0")
+    # An extra limit whose id also ends in a known key.
+    codex_entity(hass, "", "99", uid="account-1_spark_five_hour_usage")
+    await home.set_up()
+    await home.wait(20)
+    pages = {p.brand: p for p in home.seen_since(0)}
+    claude, codex = pages["claude"], pages["codex"]
+    assert [m.used for m in claude.meters] == [30, 60]
+    assert claude.meters[0].resets_in_s == 7200
+    assert claude.meters[1].pace == -7.9
+    assert [m.used for m in codex.meters] == [0, 76]
+    assert codex.meters[0].resets_in_s is None, "an unused window has no reset"
+    assert codex.meters[1].severity is Severity.WARN
+
+
+async def test_claude_and_codex_on_one_page(hass, home):
+    usage_entity(hass, "session_usage_percent", state="30")
+    usage_entity(hass, "week_usage_percent", state="60")
+    codex_entity(hass, "five_hour_usage", "10")
+    codex_entity(hass, "weekly_usage", "76")
+    await home.set_up(combine_usage=True)
+    assert [m.brand for m in home.page.meters] == ["claude"] * 2 + ["codex"] * 2
+    count = len(home.panel.uploads)
+    await home.wait(50)
+    assert len(home.panel.uploads) == count
+
+
+async def test_unused_session_does_not_hide_a_full_week(hass, home):
+    session = usage_entity(hass, "session_usage_percent", state="0")
+    week = usage_entity(hass, "week_usage_percent", state="96")
+    await home.set_up(cloud_when_idle=True)
+    assert home.page.meters[1].used == 96
+    await home.state(week, 20)
+    await home.wait(20)
+    assert home.panel.channel == 1
+    start = home.clock.now()
+    await home.state(session, 1)
+    assert home.seen_since(start)
+
+
+async def test_unavailable_usage_shows_the_last_value_and_its_age(hass, home):
+    session = usage_entity(hass, "session_usage_percent", state="40")
+    await home.set_up()
+    await home.wait(300)
+    await home.state(session, "unavailable")
+    await home.wait(60)
+    meter = home.page.meters[0]
+    assert meter.used == 40
+    assert meter.stale_s is not None
+    assert meter.stale_s >= 300
+
+
+async def test_milestones_highlight_once(hass, home):
+    session = usage_entity(hass, "session_usage_percent", state="60")
+    hass.states.async_set("sensor.a", "1")
+    await home.set_up(sensor("sensor.a"))
+    await home.wait(60)
+    assert not any(p.highlight for p in home.seen_since(0)), "not at the start"
+
+    async def highlights(value):
+        start = home.clock.now()
+        await home.state(session, value)
+        await home.wait(40)
+        return sum(p.highlight for p in home.seen_since(start))
+
+    assert await highlights(74) == 0
+    assert await highlights(75) == 1
+    assert await highlights(74) == 0
+    assert await highlights(76) == 0
+    assert await highlights(95) == 1
+    assert await highlights(2) == 0
+    assert await highlights(55) == 1
+
+
+async def test_paid_extra_usage_appears_with_a_full_limit(hass, home):
+    session = usage_entity(hass, "session_usage_percent", state="90")
+    usage_entity(hass, "week_usage_percent", state="50")
+    usage_entity(hass, "extra_usage_enabled", state="True")
+    usage_entity(hass, "extra_usage_credits", state="240")
+    usage_entity(hass, "extra_usage_limit", state="500")
+    await home.set_up()
+    assert len(home.page.meters) == 2
+    await home.state(session, 100)
+    assert home.page.meters[2].used == 48
+
+
+async def test_usage_page_made_by_the_user(hass, home):
+    hass.states.async_set("sensor.data_left", "30")
+    hass.states.async_set("sensor.data_reset", soon(days=3))
+    await home.set_up(
+        page(
+            "Mobile",
+            "usage",
+            meters=[
+                {
+                    "entity_id": "sensor.data_left",
+                    "label": "Data",
+                    "reset_entity": "sensor.data_reset",
+                    "counts_left": True,
+                }
+            ],
+        )
+    )
+    assert isinstance(home.page, UsagePage)
+    meter = home.page.meters[0]
+    assert (meter.label, meter.used, meter.resets_in_s) == ("Data", 70, 3 * 86400)
+
+
+async def test_new_usage_integration_is_picked_up(hass, home):
+    hass.states.async_set("sensor.a", "1")
+    await home.set_up(sensor("sensor.a"))
+    usage_entity(hass, "session_usage_percent", state="30")
+    await home.wait(6)
+    await hass.async_block_till_done()
+    await home.wait(20)
+    assert any(isinstance(p, UsagePage) for p in home.seen_since(0))
+
+
+# Pages made by the user
+
+
+async def test_sensor_page_keeps_order_and_leaves_the_rest_automatic(hass, home):
+    for number, name in enumerate("abc"):
+        hass.states.async_set(f"sensor.{name}", str(number))
+    await home.set_up(
+        sensor("sensor.a", key="A"),
+        sensor("sensor.b", key="B"),
+        sensor("sensor.c", key="C"),
+        page("Rack", "sensors", sensors=["C", "gone", "A"], layout="grid"),
+    )
+    await home.wait(10)
+    pages = home.seen_since(0)
+    assert pages[0].title == "Rack"
+    assert pages[0].layout is Layout.GRID
+    assert [r.label for r in pages[0].readings] == ["sensor.c", "sensor.a"]
+    assert [r.label for r in pages[1].readings] == ["sensor.b"]
+
+
+async def test_page_has_its_own_time_and_condition(hass, home):
+    hass.states.async_set("sensor.a", "1")
+    hass.states.async_set("sensor.b", "2")
+    hass.states.async_set("input_boolean.guests", "off")
+    await home.set_up(
+        sensor("sensor.a", key="A"),
+        sensor("sensor.b"),
+        page(
+            "Guests",
+            "sensors",
+            sensors=["A"],
+            dwell=20,
+            show_entity="input_boolean.guests",
+            show_states=["on"],
+        ),
+    )
+    await home.wait(60)
+    assert {p.title for p in home.seen_since(0)} == {""}
+    await home.state("input_boolean.guests", "on")
+    start = home.clock.now()
+    await home.wait(56)
+    times = [
+        (round(u.at), home.painter.names[u.frames[0]])
+        for u in home.panel.uploads
+        if u.at >= start
+    ]
+    first = next(at for at, name in times if name == "Guests")
+    after = next(at for at, name in times if at > first and name != "Guests")
+    assert after - first == 20
+
+
+# Jobs
+
+
+async def test_job_from_start_to_done(hass, home):
+    hass.states.async_set("sensor.printer", "idle")
+    hass.states.async_set("sensor.progress", "unknown")
+    hass.states.async_set("sensor.left", "2", {"unit_of_measurement": "h"})
+    hass.states.async_set("sensor.a", "1")
+    await home.set_up(
+        sensor("sensor.a"),
+        page(
+            "Printer",
+            "job",
+            state_entity="sensor.printer",
+            active_states=["running", "pause"],
+            progress_entity="sensor.progress",
+            remaining_entity="sensor.left",
+            done_minutes=10,
+        ),
+    )
+    await home.wait(20)
+    assert not any(isinstance(p, JobPage) for p in home.seen_since(0))
+    await home.state("sensor.printer", "running")
+    await home.state("sensor.progress", 40)
+    await home.wait(10)
+    job = [p for p in home.seen_since(0) if isinstance(p, JobPage)][-1]
+    assert (job.state, job.progress, job.done) == ("running", 40, False)
+    assert job.remaining_s == 7200
+    assert job.finish_at == "3:00", "09:00 UTC plus two hours, in local time"
+
+    await home.state("sensor.printer", "finish")
+    await home.wait(20)
+    job = [p for p in home.seen_since(0) if isinstance(p, JobPage)][-1]
+    assert (job.done, job.progress, job.remaining_s) == (True, 100, None)
+    await home.wait(600)
+    start = home.clock.now()
+    await home.wait(30)
+    assert not any(isinstance(p, JobPage) for p in home.seen_since(start))
+
+
+@pytest.mark.parametrize(
+    ("outcome", "shown", "severity"),
+    [("failed", True, Severity.CRITICAL), ("cancelled", False, None)],
+)
+async def test_job_that_did_not_finish(hass, home, outcome, shown, severity):
+    hass.states.async_set("sensor.printer", "running")
+    await home.set_up(
+        page("Printer", "job", state_entity="sensor.printer", active_states=["running"])
+    )
+    assert isinstance(home.page, JobPage)
+    start = home.clock.now()
+    await home.state("sensor.printer", outcome)
+    await home.wait(20)
+    pages = home.seen_since(start)
+    assert bool(pages) is shown
+    if shown:
+        assert (pages[-1].severity, pages[-1].done) == (severity, False)
+
+
+async def test_job_with_only_a_finish_time(hass, home):
+    hass.states.async_set("sensor.end", "unknown")
+    await home.set_up(
+        page("Dishes", "job", finish_entity="sensor.end", done_minutes=1),
+        cloud_when_idle=True,
+    )
+    assert home.panel.uploads == []
+    await home.state("sensor.end", soon(minutes=30), device_class="timestamp")
+    assert home.page.remaining_s == 1800
+    await home.wait(1830)
+    assert home.page.done
+    await home.wait(120)
+    assert home.panel.channel == 1
+
+
+async def test_job_survives_a_short_gap(hass, home):
+    hass.states.async_set("sensor.printer", "running")
+    await home.set_up(
+        page(
+            "Printer", "job", state_entity="sensor.printer", active_states=["running"]
+        ),
+    )
+    await home.state("sensor.printer", "unavailable")
+    assert isinstance(home.page, JobPage)
+    assert not home.page.done
+    await home.wait(700)
+    assert home.panel.channel == 1
+
+
+async def test_sensors_on_a_job_page_appear_with_the_job(hass, home):
+    hass.states.async_set("sensor.printer", "running")
+    hass.states.async_set("sensor.nozzle", "215")
+    await home.set_up(
+        sensor("sensor.nozzle", key="N"),
+        page(
+            "Printer",
+            "job",
+            state_entity="sensor.printer",
+            active_states=["running"],
+            sensors=["N"],
+        ),
+    )
+    await home.wait(30)
+    assert all(isinstance(p, JobPage) for p in home.seen_since(0))
+    assert home.page.readings[0].value == 215
+
+
+# Rules
+
+
+async def test_picture_changes_at_most_once_a_minute_by_itself(hass, home):
+    session = usage_entity(hass, "session_usage_percent", state="40")
+    reset = usage_entity(hass, "session_reset_time", state=soon(hours=3))
+    await home.set_up()
+    count = len(home.panel.uploads)
+    for number in range(60):
+        # The source moves its reset time by a second on every update.
+        hass.states.async_set(reset, soon(hours=3, seconds=number % 2 - number * 10))
+        await home.wait(10)
+    assert len(home.panel.uploads) - count <= 11
+    assert session
+
+
+async def test_worker_ignores_entities_it_does_not_use(hass, home):
+    await home.set_up(sensor("sensor.a"))
+    await home.wait(10)
+    drawn = home.painter.drawn
+    hass.bus.async_fire(EVENT_STATE_CHANGED, {})
+    hass.states.async_set("sensor.unrelated", "1")
+    await home.wait(1)
+    assert home.painter.drawn == drawn
+
+
+async def test_old_and_broken_settings_still_load(hass, home):
+    hass.states.async_set("sensor.a", "5")
+    await home.set_up(
+        sensor(
+            "sensor.a",
+            widget="hologram",
+            precision="many",
+            min_value="low",
+            critical="x",
+            key="A",
+        ),
+        page("Odd", "sensors", sensors=["A"], layout="spiral", dwell=None),
+        page("Empty", "sensors"),
+        page("Unknown", "poem"),
+        page("Nothing", "usage"),
+    )
+    assert isinstance(home.page, SensorPage)
+    assert home.page.readings[0].widget is WidgetKind.AUTO

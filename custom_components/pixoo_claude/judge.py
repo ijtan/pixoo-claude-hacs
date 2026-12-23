@@ -46,7 +46,7 @@ def safe_margin(
     elif span is not None and span > 0:
         margin = span * 0.05
     else:
-        margin = min(abs(level) for level in limits) * 0.05 or 0.5
+        margin = max(abs(level) for level in limits) * 0.05 or 0.5
     good_end = maximum if low_is_bad else minimum
     if good_end is not None:
         for level in limits:

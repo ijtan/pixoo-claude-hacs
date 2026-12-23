@@ -5,10 +5,11 @@ from dataclasses import replace
 
 import pytest
 
-from .fakes import FakeClock, FakePanel, Painter, PanelClient, flickers, settle
 from custom_components.pixoo_claude import controller as c
 from custom_components.pixoo_claude.models import Scene, Slot
 from custom_components.pixoo_claude.pixelkit.model import MessagePage, Style
+
+from .fakes import FakeClock, FakePanel, Painter, PanelClient, flickers, settle
 
 
 def slot(name, text="", *, event="", dwell=8.0, urgency=0):
@@ -103,8 +104,7 @@ async def test_time_on_screen_starts_at_a_successful_push(rig):
     r.worker.wake()
     await r.clock.advance(60)
     gaps = [
-        b.at - a.at
-        for a, b in zip(r.panel.uploads, r.panel.uploads[1:], strict=False)
+        b.at - a.at for a, b in zip(r.panel.uploads, r.panel.uploads[1:], strict=False)
     ]
     assert min(gaps) >= 5
 
@@ -283,7 +283,7 @@ async def test_front_page_shows_and_the_rotation_goes_on(rig):
     r.worker.wake()
     await r.clock.advance(1)
     assert r.now_showing == "b"
-    assert [key for key, _ in r.script.front_seen][0] == "b"
+    assert r.script.front_seen[0][0] == "b"
     await r.clock.advance(30)
     r.script.front = None
     r.worker.wake()

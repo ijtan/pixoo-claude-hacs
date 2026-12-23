@@ -139,6 +139,9 @@ class JobSource:
         job = self._job
         if job.running and job.lost_at is not None:
             return max(now, job.lost_at + LOST_S)
+        if job.running and not self._state_entity and (target := self._target()):
+            left = (target - dt_util.utcnow()).total_seconds()
+            return now + left + 0.05 if left > 0 else None
         if job.ended_at is not None and now < job.ended_at + self._done_s:
             return job.ended_at + self._done_s
         return None

@@ -79,6 +79,7 @@ class FakeClock(Clock):
                 entry[1].set_result(None)
             await settle()
         self._move_to(target)
+        await settle()
 
 
 @dataclass(frozen=True, slots=True)

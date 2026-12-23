@@ -65,7 +65,7 @@ show_message:
             - car
             - bin
             - air
-            - download
+            - nozzle
             - prompt
             - gauge
             - chart

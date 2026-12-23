@@ -1,0 +1,356 @@
+"""Entities, actions, repairs, diagnostics, history and the real renderer."""
+
+import io
+import json
+from pathlib import Path
+
+from PIL import Image
+import pytest
+from pytest_homeassistant.common import async_fire_time_changed
+import yaml
+
+from custom_components.pixoo_claude import drawing, pixelkit
+from custom_components.pixoo_claude.const import DOMAIN
+from custom_components.pixoo_claude.diagnostics import (
+    async_get_config_entry_diagnostics,
+)
+from custom_components.pixoo_claude.history import resample
+from custom_components.pixoo_claude.pixelkit.model import MessagePage, Severity
+from homeassistant.components.image import async_get_image
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import entity_registry as er, issue_registry as ir
+from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
+
+from .conftest import HOST, page, sensor
+from .test_v1_bugs import usage_entity
+
+ROOT = Path(__file__).parents[2] / "custom_components" / "pixoo_claude"
+
+
+async def act(hass, name, **data):
+    await hass.services.async_call(DOMAIN, name, data, blocking=True)
+
+
+# Entities
+
+
+async def test_light(hass, home):
+    hass.states.async_set("sensor.a", "1")
+    await home.set_up(sensor("sensor.a"))
+    light = {"entity_id": "light.panel_screen"}
+    assert hass.states.get("light.panel_screen").attributes["brightness"] == 204
+    await hass.services.async_call(
+        "light", "turn_on", {**light, "brightness_pct": 40}, blocking=True
+    )
+    assert home.panel.brightness == 40
+    await hass.services.async_call("light", "turn_off", light, blocking=True)
+    assert home.panel.screen_on is False
+    assert hass.states.get("light.panel_screen").state == "off"
+    count = len(home.panel.uploads)
+    hass.config_entries.async_update_entry(home.entry, options={"page_seconds": 9})
+    await hass.async_block_till_done()
+    await home.state("sensor.a", 2)
+    assert len(home.panel.uploads) == count, "still off after a reload"
+    await hass.services.async_call("light", "turn_on", light, blocking=True)
+    await home.wait(1)
+    assert home.page.readings[0].value == 2
+
+
+async def test_light_says_when_the_panel_does_not_answer(hass, home):
+    await home.set_up(sensor("sensor.a"))
+    home.panel.offline = True
+    with pytest.raises(HomeAssistantError, match="did not answer"):
+        await hass.services.async_call(
+            "light", "turn_off", {"entity_id": "light.panel_screen"}, blocking=True
+        )
+
+
+async def test_brightness_set_in_the_app_is_noticed(hass, home):
+    await home.set_up(sensor("sensor.a"))
+    home.panel.brightness = 10
+    await home.wait(61)
+    assert hass.states.get("light.panel_screen").attributes["brightness"] == 26
+
+
+async def test_button_turns_the_page(hass, home):
+    for name in "ab":
+        hass.states.async_set(f"sensor.{name}", "1")
+    await home.set_up(sensor("sensor.a"), sensor("sensor.b"), bars_per_page=1)
+    assert home.page.readings[0].label == "sensor.a"
+    await hass.services.async_call(
+        "button", "press", {"entity_id": "button.panel_next_page"}, blocking=True
+    )
+    await home.wait(1)
+    assert home.page.readings[0].label == "sensor.b"
+
+
+async def test_picture_is_large_and_sharp(hass, home):
+    hass.states.async_set("sensor.a", "1")
+    await home.set_up(sensor("sensor.a"))
+    result = await async_get_image(hass, "image.panel_picture")
+    image = Image.open(io.BytesIO(result.content))
+    assert (result.content_type, image.size) == ("image/png", (512, 512))
+    small = image.resize((64, 64), Image.Resampling.NEAREST)
+    assert small.tobytes() == home.panel.showing
+
+
+async def test_picture_state_changes_are_limited(hass, home):
+    for name in "ab":
+        hass.states.async_set(f"sensor.{name}", "1")
+    await home.set_up(
+        sensor("sensor.a"), sensor("sensor.b"), bars_per_page=1, page_seconds=2
+    )
+    states = set()
+    for _ in range(60):
+        await home.wait(1)
+        states.add(hass.states.get("image.panel_picture").state)
+    assert 5 <= len(states) <= 14
+
+
+async def test_unique_ids_and_names(hass, home):
+    await home.set_up()
+    entities = er.async_entries_for_config_entry(
+        er.async_get(hass), home.entry.entry_id
+    )
+    assert {e.entity_id for e in entities} == {
+        "binary_sensor.panel_connection",
+        "button.panel_next_page",
+        "image.panel_picture",
+        "light.panel_screen",
+    }
+    assert all(e.unique_id.startswith(home.entry.entry_id) for e in entities)
+    assert all(e.config_subentry_id is None for e in entities)
+
+
+# Actions
+
+
+async def test_message_shows_and_leaves(hass, home):
+    hass.states.async_set("sensor.a", "1")
+    await home.set_up(sensor("sensor.a"))
+    await act(
+        hass,
+        "show_message",
+        title="Washer",
+        text="Done",
+        icon="washer",
+        severity="warning",
+        duration=20,
+    )
+    await home.wait(4)
+    assert home.page == MessagePage("Washer", "Done", "washer", Severity.WARN)
+    await home.wait(15)
+    assert home.page.title == "Washer"
+    await home.wait(3)
+    assert home.page.title == ""
+
+
+async def test_newer_message_replaces_older(hass, home):
+    await home.set_up()
+    await act(hass, "show_message", title="one", duration=60)
+    await home.wait(1)
+    await act(hass, "show_message", title="two", duration=10)
+    await home.wait(3)
+    assert home.page.title == "two"
+    start = home.clock.now()
+    await home.wait(30)
+    assert home.seen_since(start) == []
+
+
+async def test_old_message_is_not_shown_hours_later(hass, home):
+    hass.states.async_set("sensor.a", "1")
+    await home.set_up(sensor("sensor.a"))
+    home.panel.offline = True
+    await act(hass, "show_message", title="late")
+    await home.wait(1000)
+    home.panel.offline = False
+    await home.wait(400)
+    assert "late" not in {p.title for p in home.painter.pages.values()} or all(
+        p.title != "late" for p in home.seen_since(0)
+    )
+
+
+async def test_show_page_and_its_errors(hass, home):
+    hass.states.async_set("sensor.a", "1")
+    hass.states.async_set("sensor.b", "1")
+    hass.states.async_set("sensor.job", "idle")
+    await home.set_up(
+        sensor("sensor.a", key="A"),
+        sensor("sensor.b"),
+        page(
+            "Rack",
+            "sensors",
+            sensors=["A"],
+            show_entity="sensor.job",
+            show_states=["never"],
+        ),
+        page("Job", "job", state_entity="sensor.job", active_states=["run"]),
+    )
+    assert home.page.title == ""
+    await act(hass, "show_page", page="rack", duration=30)
+    await home.wait(25)
+    assert home.page.title == "Rack", "hidden pages can be asked for"
+    await home.wait(10)
+    assert home.page.title == ""
+    with pytest.raises(ServiceValidationError, match="Rack, Job, Sensors 1"):
+        await act(hass, "show_page", page="nope")
+    with pytest.raises(ServiceValidationError, match="nothing to show"):
+        await act(hass, "show_page", page="Job")
+    await act(hass, "next_page", config_entry_id=home.entry.entry_id)
+
+
+async def test_actions_without_a_panel(hass, home):
+    assert await async_setup_component(hass, DOMAIN, {})
+    with pytest.raises(ServiceValidationError):
+        await act(hass, "next_page")
+
+
+# Entities that come, go and move
+
+
+async def fire(hass, home, seconds):
+    await home.wait(seconds)
+    async_fire_time_changed(hass, dt_util.utcnow())
+    await hass.async_block_till_done()
+
+
+async def test_missing_entity_becomes_a_repair_and_heals(hass, home):
+    """B26."""
+    hass.states.async_set("sensor.here", "1")
+    await home.set_up(
+        sensor("sensor.gone", title="Attic"),
+        sensor("sensor.here"),
+        page("Net", "usage", meters=[{"entity_id": "sensor.net", "label": "x"}]),
+    )
+    issues = ir.async_get(hass).issues
+    await fire(hass, home, 60)
+    assert not issues, "entities may be late"
+    await fire(hass, home, 70)
+    assert {i.translation_placeholders["entity_id"] for i in issues.values()} == {
+        "sensor.gone",
+        "sensor.net",
+    }
+    hass.states.async_set("sensor.gone", "5")
+    await hass.async_block_till_done()
+    assert len(issues) == 1
+    await hass.config_entries.async_remove(home.entry.entry_id)
+    assert not issues
+
+
+async def test_renamed_entity_is_followed(hass, home):
+    """B26."""
+    registry = er.async_get(hass)
+    old = registry.async_get_or_create(
+        "sensor", "demo", "1", suggested_object_id="old"
+    ).entity_id
+    await home.set_up(
+        sensor(old),
+        page("Net", "usage", meters=[{"entity_id": old, "label": "x"}]),
+        page("Job", "job", state_entity=old, active_states=["on"]),
+    )
+    registry.async_update_entity(old, new_entity_id="sensor.new")
+    await hass.async_block_till_done()
+    first, second, third = home.entry.subentries.values()
+    assert first.data["entity_id"] == "sensor.new"
+    assert second.data["meters"][0]["entity_id"] == "sensor.new"
+    assert third.data["state_entity"] == "sensor.new"
+
+
+# Diagnostics
+
+
+async def test_diagnostics_hide_the_address(hass, home):
+    hass.states.async_set("sensor.a", "1")
+    await home.set_up(sensor("sensor.a", title="My attic"))
+    result = await async_get_config_entry_diagnostics(hass, home.entry)
+    text = json.dumps(result)
+    assert HOST not in text
+    assert "My attic" not in text
+    assert result["panel"]["online"] is True
+    assert result["pages"][0]["worth_showing"] is True
+
+
+# History
+
+
+def test_resample_holds_values_and_keeps_gaps():
+    samples = [(10, 1.0), (25, 2.0), (30, None), (60, 4.0)]
+    line = resample(samples, 0, 80, 8)
+    assert line == (1.0, 1.0, None, None, None, 4.0, 4.0, 4.0)
+    assert resample([], 0, 10, 3) == (None, None, None)
+
+
+async def test_trend_line_comes_from_the_recorder(recorder_mock, hass, home):
+    from pytest_homeassistant.components.recorder.common import (
+        async_wait_recording_done,
+    )
+
+    for value in (10, 20, 30):
+        hass.states.async_set("sensor.a", str(value))
+        await home.wait(1201)
+    await async_wait_recording_done(hass)
+    await home.set_up(sensor("sensor.a", widget="sparkline", history_hours=1))
+    for _ in range(50):
+        await home.wait(1)
+        await async_wait_recording_done(hass)
+        if home.page.readings[0].history:
+            break
+    history = home.page.readings[0].history
+    assert len(history) == 60
+    assert set(history) == {10.0, 20.0, 30.0}
+
+
+async def test_no_recorder_no_trend_line(hass, home, caplog):
+    hass.states.async_set("sensor.a", "1")
+    await home.set_up(sensor("sensor.a", widget="sparkline"))
+    assert home.page.readings[0].history == ()
+    assert "history" not in caplog.text
+
+
+# The real renderer, and the files around the code
+
+
+async def test_every_kind_of_page_draws_with_the_real_renderer(hass, home):
+    hass.states.async_set("sensor.a", "21.5", {"unit_of_measurement": "°C"})
+    hass.states.async_set("sensor.b", "日本 open")
+    hass.states.async_set("sensor.job", "running")
+    usage_entity(hass, "session_usage_percent", state="100")
+    await home.set_up(
+        sensor("sensor.a", key="A", critical=20, icon="thermometer", color="cyan"),
+        sensor("sensor.b"),
+        sensor("sensor.missing"),
+        page("Job", "job", state_entity="sensor.job", active_states=["running"]),
+        dance=True,
+    )
+    await act(hass, "show_message", title="Hi", text="there", severity="critical")
+    await home.wait(120)
+    assert len(home.painter.pages) > 8
+    for shown in home.painter.pages.values():
+        for theme in pixelkit.THEME_NAMES:
+            frames = drawing.draw(
+                shown, pixelkit.model.Style(theme=theme, clock="12:34")
+            )
+            assert len(frames.still) == 64 * 64 * 3
+            assert len(frames.burst) < 6 + 1
+            assert drawing.preview_png(frames.still).startswith(b"\x89PNG")
+
+
+def test_forms_offer_what_the_renderer_has():
+    english = json.loads((ROOT / "translations" / "en.json").read_text())["selector"]
+    assert set(english["icon"]["options"]) == {"none", *pixelkit.ICON_NAMES}
+    assert set(english["color"]["options"]) == set(pixelkit.ACCENT_NAMES)
+    assert set(english["theme"]["options"]) == set(pixelkit.THEME_NAMES)
+    assert set(english["widget"]["options"]) == {
+        kind.value for kind in pixelkit.model.WidgetKind
+    }
+    assert set(english["layout"]["options"]) == {
+        layout.value for layout in pixelkit.model.Layout
+    }
+    v1_icons = {"none", "bolt", "cal", "star", "dot", "square"}
+    v1_colours = {"white", "orange", "green", "amber", "red", "blue", "cyan", "magenta"}
+    assert v1_icons <= set(english["icon"]["options"])
+    assert v1_colours <= set(english["color"]["options"])
+    services = yaml.safe_load((ROOT / "services.yaml").read_text())
+    icon = services["show_message"]["fields"]["icon"]["selector"]["select"]
+    assert set(icon["options"]) == {"none", *pixelkit.ICON_NAMES}

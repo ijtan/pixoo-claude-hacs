@@ -460,10 +460,13 @@ async def test_every_kind_of_page_draws_with_the_real_renderer(hass, home):
     ("code", "shown"),
     [("0300_400C", False), ("0500_400E", False), ("0300_8003", True), (None, True)],
 )
-async def test_failed_print_example_from_the_readme(hass, home, tmp_path, code, shown):
-    blocks = (ROOT.parents[1] / "README.md").read_text().split("```yaml\n")[1:]
+async def test_failed_print_example_from_the_docs(hass, home, tmp_path, code, shown):
+    text = (ROOT.parents[1] / "docs" / "automations.md").read_text()
+    blocks = text.split("```yaml\n")[1:]
     examples = [yaml.safe_load(block.split("```")[0]) for block in blocks]
-    (example,) = [example for example in examples if "triggers" in example]
+    (example,) = [
+        example for example in examples if example.get("alias") == "Show a failed print"
+    ]
     await home.set_up()
     hass.config.config_dir = str(tmp_path)  # automations put example files there
     hass.states.async_set("sensor.printer_print_status", "running")

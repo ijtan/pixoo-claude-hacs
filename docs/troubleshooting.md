@@ -1,0 +1,30 @@
+# Troubleshooting
+
+[Back to the README](../README.md)
+
+## The panel cannot be reached
+
+Check that it is on and that the address is right. To change the address, choose **Reconfigure** in the menu of the integration. The integration keeps trying, about twice a minute.
+
+## The page flickers
+
+1. Disable the integration. Two senders at once flicker by themselves.
+2. Run this from a copy of this repository, with the address of your panel. It needs only Python.
+
+   ```bash
+   python3 scripts/flicker_test.py 192.0.2.10
+   ```
+
+It shows the old and the new way of drawing and says what to look for. Please [report](#report-a-problem) what you see.
+
+## A repair says to check alert levels
+
+The sensor has another unit now. Open it, check the levels and submit.
+
+## A repair says an entity does not exist
+
+Open the sensor or page it names and pick another entity. The message goes away by itself when the entity is back.
+
+## Report a problem
+
+[Open an issue](https://github.com/ijtan/pixoo-claude-hacs/issues/new/choose) and attach the diagnostics from the menu of the integration. They do not contain your address or names of sensors, but do contain entity ids.

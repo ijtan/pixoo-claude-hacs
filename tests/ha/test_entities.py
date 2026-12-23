@@ -287,6 +287,34 @@ async def test_missing_entity_becomes_a_repair_and_heals(hass, home):
     assert not issues
 
 
+async def test_a_repair_belongs_to_its_sensor(hass, home):
+    """Home Assistant hides and deletes it together with the sensor."""
+    await home.set_up(sensor("sensor.gone", key="A"), sensor("sensor.lost", key="B"))
+    registry = ir.async_get(hass)
+    old = f"{home.entry.entry_id}_missing_X_sensor.old"
+    ir.async_create_issue(
+        hass, DOMAIN, old, is_fixable=False,
+        severity=ir.IssueSeverity.WARNING, translation_key="missing_entity",
+    )  # fmt: skip
+    await fire(hass, home, 130)
+    assert (DOMAIN, old) not in registry.issues, "left by an older version"
+    assert {
+        (i.config_entry_id, i.config_subentry_id) for i in registry.issues.values()
+    } == {
+        (home.entry.entry_id, "A"),
+        (home.entry.entry_id, "B"),
+    }
+    (first, second) = (issue_id for _, issue_id in registry.issues)
+    ir.async_ignore_issue(hass, DOMAIN, first, True)
+    hass.config_entries.async_remove_subentry(
+        home.entry, registry.issues[DOMAIN, second].config_subentry_id
+    )
+    assert (DOMAIN, second) not in registry.issues
+    await hass.async_block_till_done()
+    await fire(hass, home, 130)
+    assert registry.issues[DOMAIN, first].dismissed_version, "still ignored"
+
+
 async def test_levels_in_a_unit_that_is_gone_become_a_repair(hass, home):
     hass.states.async_set("sensor.a", "10", {"unit_of_measurement": "W"})
     await home.set_up(sensor("sensor.a", key="A", title="Oven", critical=3000))

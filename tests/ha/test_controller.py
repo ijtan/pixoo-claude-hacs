@@ -453,6 +453,22 @@ async def test_screen_off_during_a_poll_is_not_undone(rig):
     assert len(r.panel.uploads) == count
 
 
+async def test_brightness_set_during_a_poll_is_not_undone(rig):
+    """The light showed the old brightness for a minute."""
+    r = await rig(slot("a", dwell=3), slot("b", dwell=3))
+    r.panel.latency = lambda: r.clock.sleep(0.2)
+    while not (
+        r.panel.in_flight
+        and r.panel.requests[-1][1]["Command"] == "Channel/GetAllConf"
+        and len(r.panel.uploads) > 2
+    ):
+        await r.clock.advance(0.1)
+    dim = asyncio.ensure_future(r.worker.async_set_brightness(20))
+    await r.clock.advance(2)
+    assert dim.done()
+    assert (r.worker.brightness, r.panel.brightness) == (20, 20)
+
+
 @pytest.mark.parametrize("answers", [True, False])
 async def test_screen_off_while_a_page_is_drawn(rig, answers):
     r = await rig(slot("a"))

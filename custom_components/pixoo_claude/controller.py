@@ -432,6 +432,7 @@ class Controller:
         answer this and still refuse pictures.
         """
         commands = self._screen_commands
+        known = self.brightness
         try:
             info = await self._client.async_get_info()
         except PixooResponseError:
@@ -439,7 +440,9 @@ class Controller:
         if self._on_panel is not None and await self._client.async_picture_lost():
             self._on_panel = None
         self._poll_at = self._clock.now() + POLL_INTERVAL
-        brightness = self.brightness if info.brightness is None else info.brightness
+        brightness = self.brightness
+        if info.brightness is not None and brightness == known:
+            brightness = info.brightness  # unless we set another one meanwhile
         screen_on = self.screen_on
         if info.screen_on is not None and commands == self._screen_commands:
             # It may have been switched in the Divoom app. An answer from before

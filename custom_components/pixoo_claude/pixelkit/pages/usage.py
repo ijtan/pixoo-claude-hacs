@@ -7,11 +7,12 @@ from itertools import groupby
 from typing import TYPE_CHECKING
 
 from ..canvas import SAFE, SIZE, Box
+from ..critter import WIDTH as CRITTER_WIDTH
 from ..fonts import HUGE, LARGE, MEDIUM, SMALL, WORD, XLARGE
 from ..model import Severity
 from ..numbers import MISSING, Ways, age, coarse, duration, finite, percent
 from ..parts import draw_bar, draw_label, fit_value
-from ..text import fit, label_text
+from ..text import fit, label_text, tell_apart
 from .chrome import (
     BLINK,
     BODY,
@@ -27,6 +28,10 @@ if TYPE_CHECKING:
     from ..canvas import Canvas
     from ..model import Meter, Style, UsagePage
     from ..theme import Colour, Theme
+
+
+COLUMN = 28
+"""Width of one of two columns."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,16 +149,19 @@ def draw(
     step = WALK[phase] if phase is not None and calm else (0, 0)
     faces = [_face(meter, style, theme, lit) for meter in page.meters[:4]]
     brands = [meter.brand.lower() for meter in page.meters[:4]]
+    owners = [meter.owner for meter in page.meters[:4]]
     if not faces:
         draw_header(canvas, style, theme, page.title, brand=page.brand)
         canvas.centred(BODY, BODY.y + 20, "NO DATA", MEDIUM, theme.muted)
         return
     if len(faces) == 1:
         title = page.meters[0].label or page.title
+        if owners[0]:
+            title = f"{page.title} {page.meters[0].label}"
         draw_header(canvas, style, theme, title, brand=page.brand, step=step)
         _single(canvas, BODY, faces[0], theme)
-    elif len(set(brands)) > 1 and len(faces) > 2:
-        if not _brand_columns(canvas, faces, brands, theme, step):
+    elif len(set(owners)) > 1 or (len(set(brands)) > 1 and len(faces) > 2):
+        if not _account_columns(canvas, faces, brands, owners, theme, step):
             _groups(canvas, faces, brands, theme, step)
     else:
         draw_header(canvas, style, theme, page.title, brand=page.brand, step=step)
@@ -300,6 +308,25 @@ def _block(canvas: Canvas, box: Box, face: _Face, theme: Theme) -> None:
     _bar(canvas, Box(box.x, line.bottom + 2, box.w, 4), face, theme)
 
 
+def _tall(canvas: Canvas, box: Box, face: _Face, theme: Theme) -> None:
+    """Draw the only meter of a column, with a line for each part."""
+    draw_label(canvas, box.x, box.y, box.w, face.label, theme.muted)
+    waits = face.full and face.time is not None
+    ways = face.time if waits and face.time else face.number
+    value = fit_value(ways, (XLARGE, LARGE, MEDIUM), box.w)
+    unit = face.ink if waits else theme.muted
+    value.draw(canvas, box.x, box.y + 9, face.ink, unit)
+    line = box.y + 28
+    if face.time and not face.full:
+        time = fit_value(face.time, (MEDIUM, SMALL), box.w)
+        time.draw(canvas, box.x, line, theme.ink, face.side)
+    else:
+        ink = face.ink if face.full else face.side
+        text, font = fit(face.word if face.full else face.note, (MEDIUM, SMALL), box.w)
+        canvas.text(box.x, line, text, font, ink)
+    _bar(canvas, Box(box.x, box.y + 39, box.w, 5), face, theme)
+
+
 def _bar(canvas: Canvas, box: Box, face: _Face, theme: Theme) -> None:
     draw_bar(
         canvas, box, face.share, face.fill, theme, pace=face.pace, hollow=face.hollow
@@ -310,33 +337,65 @@ def _square(
     canvas: Canvas, body: Box, columns: list[list[_Face]], theme: Theme
 ) -> None:
     """Draw meters in two columns with a thin line between them."""
-    width, height = 28, 23
+    width, height = COLUMN, 23
+    single = max(map(len, columns)) == 1
     for side, faces in zip((body.x, body.right - width), columns, strict=True):
+        if single:
+            _tall(canvas, Box(side, body.y + 2, width, body.h - 2), faces[0], theme)
+            continue
         for index, face in enumerate(faces):
             y = body.y + index * (body.h - height)
             _block(canvas, Box(side, y, width, height), face, theme)
     canvas.fill(Box(SIZE // 2 - 1, body.y, 1, body.h), theme.track)
 
 
-def _brand_columns(
+def _account_columns(
     canvas: Canvas,
     faces: list[_Face],
     brands: list[str],
+    owners: list[str],
     theme: Theme,
     step: tuple[int, int],
 ) -> bool:
-    """Draw one column per brand, below its picture. False if they do not fit."""
-    names = list(dict.fromkeys(brands))
+    """Draw one column per account below its picture or name. False if too many."""
+    accounts = list(zip(brands, owners, strict=True))
+    names = list(dict.fromkeys(accounts))
     columns = [
-        [face for face, brand in zip(faces, brands, strict=True) if brand == name]
+        [face for face, account in zip(faces, accounts, strict=True) if account == name]
         for name in names
     ]
     if len(names) != 2 or max(map(len, columns)) > 2:
         return False
     _square(canvas, BODY, columns, theme)
-    for name, x in zip(names, (BODY.x + 9, BODY.right - 18), strict=True):
+    (left, first), (right, second) = names
+    if left == right:
+        _name_header(canvas, left, [first, second], theme, step)
+        return True
+    for name, x in zip((left, right), (BODY.x + 9, BODY.right - 18), strict=True):
         draw_brand(canvas, x, SAFE.y, name, theme, step)
     return True
+
+
+def _name_header(
+    canvas: Canvas, brand: str, owners: list[str], theme: Theme, step: tuple[int, int]
+) -> None:
+    """Draw the names of two accounts, with the picture they share in between."""
+    gap, picture = 3, CRITTER_WIDTH
+    room = SAFE.w - picture - 2 * gap
+    names: list[str] = []
+    for width in range(COLUMN, room // 2 - 1, -1):
+        names = tell_apart(owners, SMALL, width)
+        if sum(map(SMALL.width, names)) <= room:
+            break
+    left, right = names
+    y, ink = SAFE.y + 1, theme.brand(brand)
+    canvas.text(SAFE.x, y, left, SMALL, ink)
+    canvas.rightward(SAFE.right, y, right, SMALL, ink)
+    # In the middle, unless a long name needs the room.
+    x = max((SIZE - picture) // 2, SAFE.x + SMALL.width(left) + gap)
+    x = min(x, SAFE.right - SMALL.width(right) - gap - picture)
+    # Between two names there is no room to walk, so it hops.
+    draw_brand(canvas, x, SAFE.y, brand, theme, (0, step[1]))
 
 
 def _groups(

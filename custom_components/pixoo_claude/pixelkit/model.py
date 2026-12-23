@@ -81,6 +81,8 @@ class Meter:
     severity: Severity = Severity.OK
     stale_s: float | None = None
     brand: str = "claude"
+    owner: str = ""
+    """Name of the account, when there is more than one of the same brand."""
 
 
 @dataclass(frozen=True, slots=True)

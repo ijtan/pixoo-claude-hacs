@@ -207,6 +207,36 @@ def fit(text: str, fonts: Sequence[Font], width: int) -> tuple[str, Font]:
     return shorten(text, fonts[-1], width), fonts[-1]
 
 
+def tell_apart(names: Sequence[str], font: Font, width: int) -> list[str]:
+    """Shorten names to a width in such a way that no two look the same."""
+    whole = [label_text(name) for name in names]
+    words = [name.split() for name in whole]
+    shared = 0
+    for same in zip(*words, strict=False):
+        if len(set(same)) > 1:
+            break
+        shared += 1
+    own = [" ".join(w[shared:]) or name for w, name in zip(words, whole, strict=True)]
+    shown: list[str] = []
+    for texts in (whole, own):
+        shown = [fit(text, (font,), width)[0] for text in texts]
+        if all(shown) and len(set(shown)) == len(shown):
+            return shown
+    # Still alike: keep the first, and number the others.
+    result: list[str] = []
+    for number, text in enumerate(shown, 1):
+        if text not in (*result, "", UNKNOWN):
+            result.append(text)
+            continue
+        tail = f" {number}"
+        room = width - font.width(tail) - font.gap
+        start, _ = fit(text.strip(UNKNOWN), (font,), room)
+        result.append(f"{start}{tail}".strip())
+    if len(set(result)) == len(result):
+        return result
+    return [str(number) for number in range(1, len(names) + 1)]
+
+
 def wrap(text: str, font: Font, width: int, lines: int) -> tuple[list[str], bool]:
     """Break text into at most ``lines`` even lines. Also say if all of it fits."""
     result, whole = _fill(text, font, width, lines)

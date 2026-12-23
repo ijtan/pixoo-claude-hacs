@@ -137,6 +137,7 @@ Any widget works in any place. Where one does not suit, the nearest that does is
 | `pace` | none | Points ahead (+) or behind (-) an even burn. Draws the pin |
 | `severity`, `stale_s` | | As above |
 | `brand` | `claude` | `claude`, `codex`, or the name of an icon |
+| `owner` | | Name of the account. With two on one page, each gets a column |
 
 Pages and style:
 

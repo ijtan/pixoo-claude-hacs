@@ -9,10 +9,12 @@ from ..critter import WIDTH as CRITTER_WIDTH, draw_critter
 from ..fonts import SMALL
 from ..icons import ICON_SIZE
 from ..parts import draw_icon, draw_label, has_icon
-from ..text import label_text
+from ..text import label_text, tell_apart
 from ..theme import BLACK
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from ..canvas import Canvas
     from ..model import Style
     from ..theme import Colour, Theme
@@ -52,6 +54,11 @@ def draw_brand(
     icon = _BRAND_ICONS.get(brand.lower(), icon)
     draw_icon(canvas, x, y, icon, theme.brand(brand), theme.muted)
     return ICON_SIZE
+
+
+def name_titles(names: Sequence[str]) -> list[str]:
+    """Shorten names so that each fits a header with a picture, and none look alike."""
+    return tell_apart(names, SMALL, SAFE.w - CRITTER_WIDTH - 3)
 
 
 def draw_header(

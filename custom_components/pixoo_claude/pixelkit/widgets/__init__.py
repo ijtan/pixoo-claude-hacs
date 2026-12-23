@@ -67,6 +67,9 @@ def draw_cells(cells: Sequence[Cell]) -> None:
     Boxes of the same shape share their font sizes: each is drawn unseen first,
     and the smallest size that any of them needed counts for all. The first
     round only finds out whether there is room for pictures.
+
+    A value that is old is measured as if it were not. Its age takes room, and
+    that must not make the numbers next to it small.
     """
     shared: dict[tuple[Slot, int], Agreed] = {}
     for cell in cells:
@@ -76,6 +79,10 @@ def draw_cells(cells: Sequence[Cell]) -> None:
             agreed.settle()
         for cell in cells:
             agreed = shared[Slot.of(cell.box), cell.box.h]
-            draw_cell(replace(cell, canvas=Canvas(), agreed=agreed))
+            fresh = replace(cell.reading, stale_s=None)
+            draw_cell(replace(cell, canvas=Canvas(), agreed=agreed, reading=fresh))
+            # The age goes where tiles have their foot, on one line for all.
+            agreed.foot = agreed.foot or bool(cell.note)
     for cell in cells:
-        draw_cell(replace(cell, agreed=shared[Slot.of(cell.box), cell.box.h]))
+        agreed = shared[Slot.of(cell.box), cell.box.h]
+        draw_cell(replace(cell, agreed=replace(agreed)))

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import math
 
 from pixelkit import THEME_NAMES, icons, render
@@ -181,6 +182,28 @@ def test_neighbours_stand_on_one_line(right: Reading, count: int) -> None:
     ]
     assert len(last) >= 2
     assert len({mark.box.bottom for mark in last}) == 1
+
+
+@pytest.mark.parametrize("stale_s", [0, 9000, 300_000])
+@pytest.mark.parametrize("layout", [Layout.ROWS, Layout.GRID])
+@pytest.mark.parametrize("count", [2, 3, 4])
+def test_an_old_value_leaves_its_neighbours_alone(
+    layout: Layout, count: int, stale_s: int
+) -> None:
+    """The age beside one value made the numbers of the whole page small."""
+    first = Reading("a", "House", 530, unit="W", icon="house")
+    others = [
+        Reading(str(place), "Attic", 21, unit="°C", icon="thermometer")
+        for place in range(1, count)
+    ]
+
+    def neighbours(reading: Reading) -> list[int]:
+        shown = marks(sensors(reading, *others, layout=layout))
+        return [mark.box.h for mark in shown if mark.what == "21"]
+
+    sizes = neighbours(first)
+    assert len(sizes) == count - 1
+    assert neighbours(replace(first, available=False, stale_s=stale_s)) == sizes
 
 
 def test_words_agree_on_a_size() -> None:

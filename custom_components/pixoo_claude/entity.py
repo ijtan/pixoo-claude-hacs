@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 
@@ -35,6 +36,11 @@ class PixooEntity(Entity):
     async def async_added_to_hass(self) -> None:
         """Follow the controller."""
         self.async_on_remove(self._controller.add_listener(self._updated))
+
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Take a new entity id without a reload. Nothing here depends on it."""
+        super().async_entity_id_changed(old_entity_id)
 
     def _updated(self) -> None:
         self.async_write_ha_state()

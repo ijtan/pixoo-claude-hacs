@@ -58,6 +58,11 @@ class PixooPicture(PixooEntity, ImageEntity):
         await super().async_added_to_hass()
         self.async_on_remove(self._cancel)
 
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Take a new entity id too. A class that adds listeners has to say so."""
+        super().async_entity_id_changed(old_entity_id)
+
     def _cancel(self) -> None:
         if self._timer is not None:
             self._timer()

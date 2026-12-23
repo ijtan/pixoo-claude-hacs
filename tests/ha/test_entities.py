@@ -22,6 +22,7 @@ from homeassistant.components.image import async_get_image
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
+from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
@@ -69,6 +70,33 @@ async def test_light_says_when_the_panel_does_not_answer(hass, home):
         await hass.services.async_call(
             "light", "turn_off", {"entity_id": "light.panel_screen"}, blocking=True
         )
+
+
+async def test_new_entity_ids_are_taken_in_place(hass, home):
+    """No entity is removed and added again, and each still follows the panel."""
+    hass.states.async_set("sensor.a", "1")
+    await home.set_up(sensor("sensor.a"))
+    registry = er.async_get(hass)
+    entries = er.async_entries_for_config_entry(registry, home.entry.entry_id)
+    assert len(entries) == 4
+    with patch.object(Entity, "async_remove") as removed:
+        for entity in entries:
+            domain = entity.entity_id.split(".")[0]
+            registry.async_update_entity(
+                entity.entity_id, new_entity_id=f"{domain}.kitchen"
+            )
+        await hass.async_block_till_done()
+    removed.assert_not_called()
+    for entity in entries:
+        assert hass.states.get(entity.entity_id) is None
+    assert hass.states.get("light.kitchen").attributes["brightness"] == 204
+    home.panel.offline = True
+    await home.state("sensor.a", 2)
+    await home.wait(60)
+    assert hass.states.get("binary_sensor.kitchen").state == "off"
+    for domain in ("light", "image", "button"):
+        assert hass.states.get(f"{domain}.kitchen").state == "unavailable"
+    home.panel.offline = False
 
 
 async def test_brightness_set_in_the_app_is_noticed(hass, home):

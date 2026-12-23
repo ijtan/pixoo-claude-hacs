@@ -106,18 +106,20 @@ def _read_line(
     from homeassistant.components.recorder import history, statistics  # noqa: PLC0415
 
     first, last = start.timestamp(), end.timestamp()
-    # Five-minute averages are far cheaper to read than every state change.
+    # Five-minute averages are far cheaper to read than every state change. A
+    # total, such as an energy meter, has no average but has its reading.
     rows: list[StatisticsRow] = statistics.statistics_during_period(
-        hass, start, end, {entity_id}, "5minute", None, {"mean"}
+        hass, start, end, {entity_id}, "5minute", None, {"mean", "state"}
     ).get(entity_id, [])
     samples: list[tuple[float, float | None]] = []
     previous_end: float | None = None
     for row in rows:
         if previous_end is not None and row["start"] - previous_end > 1:
             samples.append((previous_end, None))
-        samples.append((row["start"], row.get("mean")))
+        mean = row.get("mean")
+        samples.append((row["start"], row.get("state") if mean is None else mean))
         previous_end = row["end"]
-    if not samples:
+    if all(value is None for _, value in samples):
         states = history.state_changes_during_period(
             hass, start, end, entity_id, no_attributes=True
         ).get(entity_id, [])

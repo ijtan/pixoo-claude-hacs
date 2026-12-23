@@ -275,11 +275,12 @@ async def test_renamed_entity_is_followed(hass, home):
 
 async def test_diagnostics_hide_the_address(hass, home):
     hass.states.async_set("sensor.a", "1")
-    await home.set_up(sensor("sensor.a", title="My attic"))
+    await home.set_up(sensor("sensor.a", title="My attic", label="My loft"))
     result = await async_get_config_entry_diagnostics(hass, home.entry)
     text = json.dumps(result)
     assert HOST not in text
     assert "My attic" not in text
+    assert "My loft" not in text
     assert result["panel"]["online"] is True
     assert result["pages"][0]["worth_showing"] is True
 

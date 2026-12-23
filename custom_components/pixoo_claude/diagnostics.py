@@ -7,10 +7,10 @@ from typing import Any
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_IP_ADDRESS, CONF_NAME
+from .const import CONF_IP_ADDRESS, CONF_LABEL, CONF_NAME
 from .models import PixooConfigEntry
 
-TO_REDACT = {CONF_IP_ADDRESS, CONF_NAME, "title", "unique_id"}
+TO_REDACT = {CONF_IP_ADDRESS, CONF_LABEL, CONF_NAME, "title", "unique_id"}
 
 
 async def async_get_config_entry_diagnostics(

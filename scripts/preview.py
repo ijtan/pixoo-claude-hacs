@@ -7,6 +7,8 @@
     python scripts/preview.py --theme cyberpunk    another theme
     python scripts/preview.py --all-themes         one sheet per theme
     python scripts/preview.py --only usage         names containing "usage"
+    python scripts/preview.py --icons              all icons, into icons.png
+    python scripts/preview.py --docs               the pictures in docs/images
 
 Writes to ``preview/`` unless told otherwise with ``--out``:
 
@@ -45,6 +47,9 @@ sys.path.insert(0, str(ROOT / "custom_components" / "pixoo_claude"))
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont  # noqa: E402
 import pixelkit  # noqa: E402
 from pixelkit import model  # noqa: E402
+from pixelkit.canvas import Canvas  # noqa: E402
+from pixelkit.parts import draw_icon  # noqa: E402
+from pixelkit.theme import get_theme  # noqa: E402
 
 PAGE_TYPES = {
     "usage": model.UsagePage,
@@ -60,6 +65,8 @@ ENUMS = {
     "layout": model.Layout,
 }
 EXAMPLES = ROOT / "examples" / "pages.json"
+PAPER = (30, 31, 36)
+"""Behind the pages on a sheet."""
 
 
 # --- reading pages -----------------------------------------------------------
@@ -219,17 +226,17 @@ def font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
 
 
 def contact_sheet(
-    shots: list[tuple[str, Image.Image]], columns: int = 5
+    shots: list[tuple[str, Image.Image]], columns: int = 5, pitch: int = 5
 ) -> Image.Image:
     """All pages on one picture, each with its name."""
-    pitch, gap, caption = 5, 18, 22
+    gap, caption = 18, 22
     side = 64 * pitch
     columns = min(columns, max(1, len(shots)))
     rows = -(-len(shots) // columns)
     sheet = Image.new(
         "RGB",
         (columns * (side + gap) + gap, rows * (side + gap + caption) + gap),
-        (30, 31, 36),
+        PAPER,
     )
     pen = ImageDraw.Draw(sheet)
     for index, (name, image) in enumerate(shots):
@@ -238,6 +245,72 @@ def contact_sheet(
         sheet.paste(led(image, pitch), (x, y))
         pen.text((x + 2, y + side + 4), name, fill=(205, 208, 216), font=font(14))
     return sheet
+
+
+def strip(shots: list[tuple[str, Image.Image]], pitch: int = 6) -> Image.Image:
+    """Pages side by side without names, for the README."""
+    side, gap = 64 * pitch, 3 * pitch
+    wide = Image.new("RGB", (len(shots) * (side + gap) + gap, side + 2 * gap), PAPER)
+    for index, (_, image) in enumerate(shots):
+        wide.paste(led(image, pitch), (gap + index * (side + gap), gap))
+    return wide
+
+
+def icon_sheet(theme: str = "dark", columns: int = 10) -> Image.Image:
+    """Every icon with its name, in the two colours it is drawn in."""
+    colours = get_theme(theme)
+    pitch, width, height = 8, 112, 118
+    names = pixelkit.ICON_NAMES
+    rows = -(-len(names) // columns)
+    sheet = Image.new("RGB", (columns * width + 12, rows * height + 12), PAPER)
+    pen = ImageDraw.Draw(sheet)
+    for index, name in enumerate(names):
+        canvas = Canvas()
+        draw_icon(canvas, 2, 2, name, colours.accent, colours.muted)
+        x, y = 12 + index % columns * width, 12 + index // columns * height
+        sheet.paste(led(canvas.image.crop((1, 1, 11, 11)), pitch), (x + 8, y))
+        middle = x + 8 + 5 * pitch
+        ink = (205, 208, 216)
+        pen.text((middle, y + 84), name, fill=ink, font=font(13), anchor="ma")
+    return sheet
+
+
+DOCS = {
+    "usage": ("usage-two", "usage-high", "usage-out", "usage-four"),
+    "home": (
+        "sensors-hero-spark",
+        "sensors-power-low",
+        "sensors-four-rows",
+        "sensors-two",
+    ),
+    "jobs": ("job-starting", "job-printing-temps", "job-done", "sensors-hero-status"),
+}
+"""Pictures for the README: file name and the examples in it."""
+
+
+def write_docs(folder: Path) -> None:
+    """Draw the pictures used in the README and docs/widgets.md."""
+    shots = {}
+    themed = []
+    for name, page, style in load_pages(EXAMPLES):
+        shots[name] = pixelkit.render(page, style).still
+        if name == "sensors-grid-mixed":
+            themed = [
+                (theme, pixelkit.render(page, dataclasses.replace(style, theme=theme)))
+                for theme in pixelkit.THEME_NAMES
+            ]
+    pictures = {
+        "sheet": contact_sheet(list(shots.items()), 6, pitch=4),
+        "icons": icon_sheet(),
+        "themes": contact_sheet([(name, drawn.still) for name, drawn in themed]),
+        **{
+            name: strip([(page, shots[page]) for page in pages])
+            for name, pages in DOCS.items()
+        },
+    }
+    for name, picture in pictures.items():
+        picture.save(folder / f"{name}.png", optimize=True)
+        print(folder / f"{name}.png")
 
 
 def save_gif(path: Path, burst: tuple[Image.Image, ...]) -> None:
@@ -251,11 +324,18 @@ def save_gif(path: Path, burst: tuple[Image.Image, ...]) -> None:
 
 def run(args: argparse.Namespace) -> None:
     """Draw everything once."""
+    args.out.mkdir(parents=True, exist_ok=True)
+    if args.docs:
+        write_docs(ROOT / "docs" / "images")
+        return
+    if args.icons:
+        icon_sheet(args.theme or "dark").save(args.out / "icons.png")
+        print(f"{len(pixelkit.ICON_NAMES)} icons -> {args.out / 'icons.png'}")
+        return
     pages = load_pages(args.pages, args.fixtures)
     pages = [item for item in pages if not args.only or args.only in item[0]]
     if not pages:
         raise SystemExit("No page matches.")
-    args.out.mkdir(parents=True, exist_ok=True)
     if args.out == ROOT / "preview":
         (args.out / ".gitignore").write_text("*\n")
     themes = pixelkit.THEME_NAMES if args.all_themes else (args.theme,)
@@ -317,6 +397,8 @@ def main() -> None:
     parser.add_argument("--remaining", action="store_true", help="show what is left")
     parser.add_argument("--fixtures", type=Path, help="saved Home Assistant states")
     parser.add_argument("--columns", type=int, default=5)
+    parser.add_argument("--icons", action="store_true", help="draw all icons instead")
+    parser.add_argument("--docs", action="store_true", help="redraw docs/images")
     parser.add_argument("--watch", action="store_true")
     args = parser.parse_args()
     if args.watch:

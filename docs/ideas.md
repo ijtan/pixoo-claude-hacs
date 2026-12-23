@@ -1,5 +1,7 @@
 # Ideas and what we learned
 
+[Back to the README](../README.md)
+
 Not a plan. It keeps the reasons for things we did and did not do.
 
 ## What the panel does

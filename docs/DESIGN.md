@@ -1,4 +1,6 @@
-# v2 design
+# Design of version 2
+
+[Back to the README](../README.md)
 
 Two halves with one contract between them: `pixelkit/model.py`.
 

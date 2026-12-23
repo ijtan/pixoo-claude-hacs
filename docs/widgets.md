@@ -1,5 +1,7 @@
 # Widgets, pages and themes
 
+[Back to the README](../README.md)
+
 Everything on the panel is drawn by `custom_components/pixoo_claude/pixelkit/`. It needs only Python 3.12+ and Pillow, so you can design pages without Home Assistant or a panel.
 
 ![All example pages](images/sheet.png)
@@ -12,6 +14,7 @@ python scripts/preview.py                        # every example, into preview/
 python scripts/preview.py my_pages.json --watch  # redraw on every save
 python scripts/preview.py --only usage --remaining
 python scripts/preview.py --all-themes
+python scripts/preview.py --docs                 # redraw the pictures in docs/images
 ```
 
 Open `preview/sheet.png`. `led/` has each page as the panel shows it, `plain/` the exact 64x64 pixels and `gif/` the pages that move.
@@ -69,6 +72,14 @@ Reading a usage meter:
 | `rows` | whole page | tall rows with full-width graphs | short rows | short rows, no header |
 | `grid` | whole page | two columns | wide + two tiles | 2 x 2, no header |
 
+With two, three and four readings, `hero`, `rows` and `grid` look like this:
+
+![The hero layout](images/layout-hero.png)
+
+![The rows layout](images/layout-rows.png)
+
+![The grid layout](images/layout-grid.png)
+
 - **Header.** Four readings in `rows` or `grid` need every line, so title and clock go. A single reading uses its label as the title. A long title pushes out the clock.
 - **Sizes are agreed for the page.** Cells of one shape share the size of the smallest, so one long value makes its neighbours smaller too. In rows, pictures appear when at least half of the readings have one.
 - **Labels** have room for about 7 capitals in a tile and 4 or 5 in the smallest boxes. Longer ones lose whole words first, then get a dot.
@@ -76,14 +87,14 @@ Reading a usage meter:
 
 ## Widgets
 
-| Widget | Best for | Picked by `auto` when |
-|---|---|---|
-| `bar` | A value with a known range | There is a maximum, or the unit is % |
-| `sparkline` | Anything with history | There is history and room for a graph |
-| `gauge` | One value on its own | It has the whole page and a range |
-| `number` | A plain value, with its icon | Nothing else fits |
-| `status` | Words: open, off | The state is not a number |
-| `countdown` | Time left. Give `value` and `%` for a bar | `remaining_s` is set |
+| | Widget | Best for | Picked by `auto` when |
+|---|---|---|---|
+| <img src="images/widget-bar.png" width="120" alt="A bar"> | `bar` | A value with a known range | There is a maximum, or the unit is % |
+| <img src="images/widget-sparkline.png" width="120" alt="A trend line"> | `sparkline` | Anything with history | There is history and room for a graph |
+| <img src="images/widget-gauge.png" width="120" alt="A gauge"> | `gauge` | One value on its own | It has the whole page and a range |
+| <img src="images/widget-number.png" width="120" alt="A big number"> | `number` | A plain value, with its icon | Nothing else fits |
+| <img src="images/widget-status.png" width="120" alt="A status"> | `status` | Words: open, off | The state is not a number |
+| <img src="images/widget-countdown.png" width="120" alt="A countdown"> | `countdown` | Time left. Give `value` and `%` for a bar | `remaining_s` is set |
 
 Any widget works in any place. Where one does not suit, the nearest that does is drawn (a gauge in a row becomes a bar).
 
@@ -215,7 +226,7 @@ All colours are in `theme.py`. The rules behind them:
 
 Calm colours also keep their distance from amber and red in every theme; `tests/pure/test_design.py` measures it.
 
-The LED look in the previews is an estimate built from those notes, not a measurement.
+The LED look in the previews is an estimate built from those notes, not a measurement. The pages in `docs/images` have their exact colours instead.
 
 ## Movement
 

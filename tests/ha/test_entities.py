@@ -158,6 +158,19 @@ async def test_newer_message_replaces_older(hass, home):
     assert home.seen_since(start) == []
 
 
+async def test_message_covers_an_alert_that_then_comes_back(hass, home):
+    hass.states.async_set("sensor.a", "1")
+    await home.set_up(sensor("sensor.a", critical=50), alert_seconds=60)
+    await home.state("sensor.a", 60)
+    await act(hass, "show_message", title="Doorbell", duration=5)
+    await home.wait(4)
+    assert home.page.title == "Doorbell"
+    await home.wait(5)
+    assert home.page.highlight
+    await home.wait(60)
+    assert not home.page.highlight
+
+
 async def test_old_message_is_not_shown_hours_later(hass, home):
     hass.states.async_set("sensor.a", "1")
     await home.set_up(sensor("sensor.a"))

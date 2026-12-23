@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
-from enum import IntEnum
+from enum import StrEnum
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -83,20 +83,20 @@ class PageSource:
     sensors: tuple[SensorSource, ...] = ()
 
 
-class Rank(IntEnum):
-    """What goes first when several things want the panel."""
+class Reason(StrEnum):
+    """Why something is shown before the rotation."""
 
-    HIGHLIGHT = 0
-    REQUEST = 1
-    MESSAGE = 2
-    ALERT = 3
+    HIGHLIGHT = "highlight"
+    REQUEST = "request"
+    MESSAGE = "message"
+    ALERT = "alert"
 
 
 @dataclass(slots=True)
 class Front:
     """Something that is shown before the rotation, for a limited time."""
 
-    rank: Rank
+    reason: Reason
     key: str
     event: str
     seconds: float
@@ -320,7 +320,7 @@ class Director:
             return SensorPage("", self._readings((sensor,), now), highlight=True)
 
         self._add_front(
-            Rank.ALERT,
+            Reason.ALERT,
             page.key if page else f"alert:{key}",
             float(self.options[CONF_ALERT_SECONDS]),
             build,
@@ -339,11 +339,11 @@ class Director:
                 else shown
             )
 
-        self._add_front(Rank.HIGHLIGHT, key, page.dwell, build)
+        self._add_front(Reason.HIGHLIGHT, key, page.dwell, build)
 
     def _add_front(
         self,
-        rank: Rank,
+        reason: Reason,
         key: str,
         seconds: float,
         build: Callable[[float], Page | None],
@@ -352,9 +352,9 @@ class Director:
         self._events += 1
         self._fronts.append(
             Front(
-                rank=rank,
+                reason=reason,
                 key=key,
-                event=f"{rank.name.lower()}:{self._events}",
+                event=f"{reason}:{self._events}",
                 seconds=seconds,
                 created=self._now(),
                 build=build,
@@ -390,9 +390,9 @@ class Director:
 
     def show_message(self, page: MessagePage, seconds: float) -> None:
         """Show a message. A newer message replaces an older one."""
-        self._fronts = [f for f in self._fronts if f.rank is not Rank.MESSAGE]
+        self._fronts = [f for f in self._fronts if f.reason is not Reason.MESSAGE]
         self._add_front(
-            Rank.MESSAGE, f"message:{self._events + 1}", seconds, lambda _now: page
+            Reason.MESSAGE, f"message:{self._events + 1}", seconds, lambda _now: page
         )
 
     def show_page(self, name: str, seconds: float | None) -> bool:
@@ -405,8 +405,8 @@ class Director:
         )
         if page.build(self._now()) is None:
             return False
-        self._fronts = [f for f in self._fronts if f.rank is not Rank.REQUEST]
-        self._add_front(Rank.REQUEST, page.key, seconds or page.dwell, page.build)
+        self._fronts = [f for f in self._fronts if f.reason is not Reason.REQUEST]
+        self._add_front(Reason.REQUEST, page.key, seconds or page.dwell, page.build)
         return True
 
     def has_page(self, name: str) -> bool:
@@ -453,7 +453,13 @@ class Director:
 
     def _current_front(self, now: float) -> Front | None:
         self._fronts = [front for front in self._fronts if not front.is_over(now)]
-        return max(self._fronts, key=lambda front: front.rank, default=None)
+        # The newest goes first, and what it covered comes back if it has time
+        # left. A highlight never covers anything that was asked for.
+        return max(
+            reversed(self._fronts),
+            key=lambda front: front.reason is not Reason.HIGHLIGHT,
+            default=None,
+        )
 
     def _front_slot(self, now: float, slots: tuple[Slot, ...]) -> Slot | None:
         while (front := self._current_front(now)) is not None:

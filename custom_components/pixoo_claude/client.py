@@ -75,11 +75,6 @@ class PixooClient:
         self._last_id: int | None = None
         self._pushes = 0
 
-    @property
-    def in_session(self) -> bool:
-        """Return True while the picture id is known."""
-        return self._last_id is not None
-
     def end_session(self) -> None:
         """Forget the picture id. The next push starts a new session."""
         self._last_id = None
@@ -121,8 +116,10 @@ class PixooClient:
         async with self._lock:
             if self._last_id is None:
                 return True
+            # The panel reports the next id. A higher one is from another sender,
+            # and ours would be ignored until they caught up.
             panel_id = await self._read_id()
-            if panel_id < self._last_id:
+            if not self._last_id <= panel_id <= self._last_id + 1:
                 self._last_id = None
                 return True
             return False

@@ -58,6 +58,10 @@ def safe_margin(
     return margin
 
 
+GAP_S = 60.0
+"""How long a source may be away without a running hold starting over."""
+
+
 class Judge:
     """Remembers where a value came from, so alerts do not flap."""
 
@@ -65,10 +69,15 @@ class Judge:
         """Start in the good state."""
         self.limits = limits
         self._bad_since: dict[Severity, float] = {}
+        self._lost_at: float | None = None
 
     def observe(self, value: float | None, state: str, now: float) -> Severity:
         """Take a new value and return how bad things are."""
         limits = self.limits
+        if self._lost_at is not None:
+            if now - self._lost_at > GAP_S:
+                self._forget_holds(self._lost_at)
+            self._lost_at = None
         for severity, level in (
             (Severity.WARN, limits.warn),
             (Severity.CRITICAL, limits.critical),
@@ -83,7 +92,12 @@ class Judge:
         return self.severity(now)
 
     def lost(self, now: float) -> None:
-        """Forget a hold that was still running, because the source went away."""
+        """Take note that the source went away."""
+        if self._lost_at is None:
+            self._lost_at = now
+
+    def _forget_holds(self, now: float) -> None:
+        """Forget what had not been bad for long enough at this moment."""
         for severity, since in list(self._bad_since.items()):
             if now - since < self.limits.hold_s:
                 del self._bad_since[severity]

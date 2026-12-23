@@ -143,6 +143,21 @@ async def test_short_spike_is_ignored_with_a_hold_time(hass, home):
     assert home.page.readings[0].severity is Severity.CRITICAL
 
 
+@pytest.mark.parametrize(("gap", "alert"), [(5, True), (120, False)])
+async def test_short_dropouts_do_not_restart_the_hold(hass, home, gap, alert):
+    """A sensor that dropped out every few minutes never reached its alert."""
+    hass.states.async_set("sensor.a", "10")
+    await home.set_up(sensor("sensor.a", critical=60, hold_minutes=5))
+    for _ in range(5):
+        hass.states.async_set("sensor.a", "80")
+        await home.wait(200)
+        hass.states.async_set("sensor.a", "unavailable")
+        await home.wait(gap)
+    hass.states.async_set("sensor.a", "80")
+    await home.wait(10)
+    assert (home.page.readings[0].severity is Severity.CRITICAL) is alert
+
+
 # Alerts
 
 
@@ -451,6 +466,7 @@ async def test_milestones_highlight_once(hass, home):
     assert await highlights(74) == 0
     assert await highlights(76) == 0
     assert await highlights(95) == 1
+    assert await highlights(100) == 1
     assert await highlights(2) == 0
     assert await highlights(55) == 1
 
@@ -622,6 +638,57 @@ async def test_job_with_only_a_finish_time(hass, home):
     assert home.page.done
     await home.wait(120)
     assert home.panel.channel == 1
+
+
+@pytest.mark.parametrize(
+    ("last", "end", "done"), [(40, 0, False), (99, 0, True), (60, 100, True)]
+)
+async def test_job_with_only_progress(hass, home, last, end, done):
+    """A print cancelled at 40 % was shown as done."""
+    hass.states.async_set("sensor.progress", str(last))
+    await home.set_up(page("Print", "job", progress_entity="sensor.progress"))
+    start = home.clock.now()
+    await home.state("sensor.progress", end)
+    await home.wait(20)
+    shown = home.seen_since(start)
+    assert bool(shown) is done
+    assert all(p.done for p in shown)
+
+
+async def test_finish_time_of_the_last_job_is_not_used(hass, home):
+    hass.states.async_set("sensor.printer", "running")
+    hass.states.async_set("sensor.end", soon(hours=-9), {"device_class": "timestamp"})
+    hass.states.async_set("sensor.left", "1.5", {"unit_of_measurement": "h"})
+    await home.set_up(
+        page(
+            "Print",
+            "job",
+            state_entity="sensor.printer",
+            active_states=["running"],
+            finish_entity="sensor.end",
+            remaining_entity="sensor.left",
+        )
+    )
+    assert home.page.remaining_s == 5400
+    await home.state("sensor.end", soon(hours=2), device_class="timestamp")
+    assert home.page.remaining_s == 7200, "a finish time ahead goes first"
+
+
+async def test_paused_job_does_not_count_down(hass, home):
+    hass.states.async_set("sensor.printer", "running")
+    hass.states.async_set("sensor.left", "60", {"unit_of_measurement": "min"})
+    await home.set_up(
+        page(
+            "Print",
+            "job",
+            state_entity="sensor.printer",
+            active_states=["running", "pause"],
+            remaining_entity="sensor.left",
+        )
+    )
+    await home.state("sensor.printer", "pause")
+    await home.wait(1800)
+    assert (home.page.remaining_s, home.page.finish_at) == (3600, "")
 
 
 async def test_job_survives_a_short_gap(hass, home):

@@ -73,7 +73,9 @@ async def test_failed_reset_sends_no_picture(served):
     with pytest.raises(PixooResponseError):
         await client.async_push(PICTURE)
     assert panel.commands("Draw/SendHttpGif") == []
-    assert not client.in_session
+    panel.fail_commands = set()
+    await client.async_push(PICTURE)
+    assert panel.violations == []
 
 
 async def test_session_starts_over_after_a_failed_picture(served):
@@ -97,6 +99,17 @@ async def test_lost_picture_is_noticed(served):
     assert await client.async_picture_lost() is True
     await client.async_push(PICTURE)
     assert panel.violations == []
+
+
+async def test_another_sender_is_noticed(served):
+    """Its high id made the panel ignore the next 32 pictures."""
+    panel, client = served
+    await client.async_push(PICTURE)
+    panel.last_id = 50
+    assert await client.async_picture_lost() is True
+    await client.async_push(PICTURE)
+    assert panel.violations == []
+    assert len(panel.uploads) == 2
 
 
 async def test_settings(served):

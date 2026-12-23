@@ -24,6 +24,7 @@ from .const import (
 from .pixelkit.model import JobPage, Reading, Severity
 from .sources import (
     Memory,
+    duration,
     end_time,
     number_of,
     seconds_until,
@@ -34,6 +35,9 @@ from .sources import (
 
 FAILED = frozenset({"failed", "failure", "error", "fault"})
 STOPPED = frozenset({"cancelled", "canceled", "aborted", "stopped", "offline"})
+PAUSED = frozenset({"pause", "paused"})
+NEARLY_DONE = 95.0
+"""Progress from which a job without a state counts as finished when it ends."""
 LOST_S = 600.0
 """How long a running job is kept while its state is not known."""
 
@@ -46,6 +50,8 @@ class JobProgress:
     ended_at: float | None = None
     outcome: str = ""
     lost_at: float | None = None
+    progress: float | None = None
+    """The last progress while it ran."""
 
 
 class JobSource:
@@ -124,6 +130,7 @@ class JobSource:
         if running:
             job.running = True
             job.ended_at = None
+            job.progress = self._progress() or job.progress
         elif job.running:
             job.running = False
             job.ended_at = now
@@ -132,7 +139,15 @@ class JobSource:
                 if self._state_entity
                 else None
             )
-            job.outcome = state.state.casefold() if state else ""
+            job.outcome = state.state.casefold() if state else self._guess_outcome()
+            job.progress = None
+
+    def _guess_outcome(self) -> str:
+        """Tell finished from cancelled by the progress alone."""
+        last, now = self._job.progress, self._progress()
+        if last is None or now is None or max(last, now) >= NEARLY_DONE:
+            return ""
+        return "cancelled"
 
     def next_change(self, now: float) -> float | None:
         """Return when the page changes or goes away by itself."""
@@ -151,11 +166,15 @@ class JobSource:
         job = self._job
         if job.running:
             target = self._target()
+            remaining = None if target is None else seconds_until(target)
+            if (left := self._paused_with()) is not None:
+                # The end moves away while it waits. Some sources stay silent then.
+                target, remaining = None, max(0.0, left // 60 * 60)
             return JobPage(
                 title=self.title,
                 state=self._state_text(),
                 progress=self._progress(),
-                remaining_s=None if target is None else seconds_until(target),
+                remaining_s=remaining,
                 finish_at=_clock_time(target),
                 detail=self._detail(),
                 icon=self._icon,
@@ -191,11 +210,29 @@ class JobSource:
         return None if value is None else max(0.0, min(100.0, value))
 
     def _target(self) -> datetime | None:
-        """Return when the job ends."""
-        for entity_id in (self._finish_entity, self._remaining_entity):
-            if entity_id and (target := end_time(self._hass.states.get(entity_id))):
-                return target
-        return None
+        """Return when the job ends.
+
+        The finish time goes first, unless it is a leftover of the last job.
+        """
+        targets = [
+            target
+            for entity_id in (self._finish_entity, self._remaining_entity)
+            if entity_id and (target := end_time(self._hass.states.get(entity_id)))
+        ]
+        now = dt_util.utcnow()
+        return next(
+            (target for target in targets if target > now),
+            targets[0] if targets else None,
+        )
+
+    def _paused_with(self) -> float | None:
+        """Return the seconds left of a job that is paused, or None."""
+        if not self._state_entity or not self._remaining_entity:
+            return None
+        state = usable(self._hass.states.get(self._state_entity))
+        if state is None or state.state.casefold() not in PAUSED:
+            return None
+        return duration(self._hass.states.get(self._remaining_entity))
 
     def _detail(self) -> str:
         state = (

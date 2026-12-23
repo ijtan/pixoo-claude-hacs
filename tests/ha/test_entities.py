@@ -1,8 +1,10 @@
 """Entities, actions, repairs, diagnostics, history and the real renderer."""
 
+from datetime import timedelta
 import io
 import json
 from pathlib import Path
+from unittest.mock import patch
 
 from PIL import Image
 import pytest
@@ -14,11 +16,13 @@ from custom_components.pixoo_claude.const import DOMAIN
 from custom_components.pixoo_claude.diagnostics import (
     async_get_config_entry_diagnostics,
 )
-from custom_components.pixoo_claude.history import resample
+from custom_components.pixoo_claude.history import HistoryCache, _read_line, resample
 from custom_components.pixoo_claude.pixelkit.model import MessagePage, Severity
 from homeassistant.components.image import async_get_image
+from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
+from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
@@ -95,17 +99,48 @@ async def test_picture_is_large_and_sharp(hass, home):
     assert small.tobytes() == home.panel.showing
 
 
-async def test_picture_state_changes_are_limited(hass, home):
+@pytest.mark.parametrize(("watched", "low", "high"), [(False, 0, 1), (True, 8, 11)])
+async def test_picture_state_only_moves_for_somebody_who_looks(
+    hass, home, watched, low, high
+):
+    """Every state is a row in the database. There were 11,000 a day."""
     for name in "ab":
         hass.states.async_set(f"sensor.{name}", "1")
     await home.set_up(
-        sensor("sensor.a"), sensor("sensor.b"), bars_per_page=1, page_seconds=2
+        sensor("sensor.a"), sensor("sensor.b"), bars_per_page=1, page_seconds=5
     )
-    states = set()
-    for _ in range(60):
-        await home.wait(1)
-        states.add(hass.states.get("image.panel_picture").state)
-    assert 5 <= len(states) <= 14
+    states = []
+
+    @callback
+    def changed(event):
+        states.append(event.data["new_state"].state)
+
+    async_track_state_change_event(hass, "image.panel_picture", changed)
+    seen = None
+    for _ in range(300):
+        await fire(hass, home, 2)
+        shown = hass.states.get("image.panel_picture").state
+        if watched and shown != seen:
+            # What a browser does with a picture card.
+            seen = shown
+            result = await async_get_image(hass, "image.panel_picture")
+            image = Image.open(io.BytesIO(result.content))
+            small = image.resize((64, 64), Image.Resampling.NEAREST)
+            assert small.tobytes() == home.panel.showing
+    # Home Assistant itself writes every image every five minutes, with a new token.
+    assert low <= len(set(states)) <= high
+    assert "unavailable" not in states
+
+
+async def test_picture_goes_away_with_the_panel(hass, home):
+    hass.states.async_set("sensor.a", "1")
+    await home.set_up(sensor("sensor.a"))
+    home.panel.offline = True
+    await home.wait(100)
+    assert hass.states.get("image.panel_picture").state == "unavailable"
+    home.panel.offline = False
+    await home.wait(30)
+    assert hass.states.get("image.panel_picture").state != "unavailable"
 
 
 async def test_unique_ids_and_names(hass, home):
@@ -339,6 +374,50 @@ async def test_trend_line_comes_from_the_recorder(recorder_mock, hass, home):
     history = home.page.readings[0].history
     assert len(history) == 60
     assert set(history) == {10.0, 20.0, 30.0}
+
+
+async def test_energy_meter_has_a_trend_line(recorder_mock, hass, freezer):
+    """A total has statistics without an average, which gave an empty line."""
+    from pytest_homeassistant.components.recorder.common import (
+        async_wait_recording_done,
+        do_adhoc_statistics,
+    )
+
+    assert await async_setup_component(hass, "sensor", {})
+    start = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
+    attributes = {
+        "unit_of_measurement": "kWh",
+        "device_class": "energy",
+        "state_class": "total_increasing",
+    }
+    for number in range(12):
+        freezer.move_to(start + timedelta(minutes=5 * number, seconds=10))
+        hass.states.async_set("sensor.energy", str(number), attributes)
+        await async_wait_recording_done(hass)
+        freezer.move_to(start + timedelta(minutes=5 * number + 5, seconds=5))
+        do_adhoc_statistics(hass, start=start + timedelta(minutes=5 * number))
+        await async_wait_recording_done(hass)
+    end = dt_util.utcnow()
+    with patch(
+        "homeassistant.components.recorder.history.state_changes_during_period"
+    ) as every_state:
+        line = await recorder_mock.async_add_executor_job(
+            _read_line, hass, "sensor.energy", end - timedelta(hours=1), end
+        )
+    assert len(line) == 60
+    assert [value for value in line if value is not None][-1] == 11
+    every_state.assert_not_called()
+
+
+async def test_words_do_not_ask_for_history(hass, home):
+    hass.states.async_set("binary_sensor.door", "on")
+    hass.states.async_set("sensor.a", "1")
+    asked = []
+    with patch.object(
+        HistoryCache, "get", lambda self, entity_id, *_: asked.append(entity_id) or ()
+    ):
+        await home.set_up(sensor("binary_sensor.door"), sensor("sensor.a"))
+    assert set(asked) == {"sensor.a"}
 
 
 async def test_no_recorder_no_trend_line(hass, home, caplog):

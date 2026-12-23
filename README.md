@@ -24,7 +24,7 @@ These pages appear by themselves when one of these integrations is set up:
 - [Claude Usage](https://github.com/trickv/hass-claude-usage)
 - [Codex Usage](https://github.com/LucaFSmart/codex-usage)
 
-The page comes forward once when you pass 50, 75 and 90 %.
+The page comes forward once when you pass 50, 75, 90 and 100 %.
 
 <!-- IMAGE: usage page, normal and full. -->
 

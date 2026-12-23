@@ -123,6 +123,15 @@ def seconds_until(target: datetime) -> float:
     return max(0.0, (target - whole_minute(dt_util.utcnow())).total_seconds())
 
 
+def duration(state: State | None) -> float | None:
+    """Return a duration in seconds, or None when the state is not one."""
+    if (state := usable(state)) is None:
+        return None
+    number = to_number(state.state)
+    per_unit = SECONDS_PER_UNIT.get(_unit_of(state).casefold())
+    return None if number is None or per_unit is None else number * per_unit
+
+
 def end_time(state: State | None) -> datetime | None:
     """Return when something ends, from a timestamp, a duration or a timer.
 
@@ -149,15 +158,10 @@ def _end_time(state: State | None) -> datetime | None:
         or domain == "input_datetime"
     ):
         return _parse_moment(state.state)
-    number = to_number(state.state)
-    if number is None:
+    if to_number(state.state) is None:
         return _parse_moment(state.state)
-    per_unit = SECONDS_PER_UNIT.get(
-        str(state.attributes.get(ATTR_UNIT_OF_MEASUREMENT, "")).casefold()
-    )
-    if per_unit is None:
-        return None
-    return state.last_reported + timedelta(seconds=number * per_unit)
+    seconds = duration(state)
+    return None if seconds is None else state.last_reported + timedelta(seconds=seconds)
 
 
 def _parse_moment(text: object) -> datetime | None:
@@ -350,8 +354,8 @@ class SensorSource:
 
     @property
     def wants_history(self) -> bool:
-        """Return True when a trend line may be drawn."""
-        return self.config.widget in HISTORY_WIDGETS
+        """Return True when a trend line may be drawn. Words have none."""
+        return self.config.widget in HISTORY_WIDGETS and self._last.value is not None
 
     def _is_off(self, state: State) -> bool:
         return self.config.zero_is_off and to_number(state.state) == 0

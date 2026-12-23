@@ -107,7 +107,7 @@ MAX_PER_PAGE: Final = 4
 DEFAULT_DONE_MINUTES: Final = 10
 
 # Usage pages
-MILESTONES: Final = (50, 75, 90)
+MILESTONES: Final = (50, 75, 90, 100)
 USAGE_WARN: Final = 75
 WEEK_WORTH_SHOWING: Final = 50
 

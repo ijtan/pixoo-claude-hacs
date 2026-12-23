@@ -1,110 +1,128 @@
-# Pixoo Claude — Home Assistant Integration
+# Pixoo Claude
 
-A HACS custom integration that shows your **Claude usage** — and any Home
-Assistant **sensors** you choose — on a [Divoom Pixoo 64](https://divoom.com/products/pixoo-64)
-(64×64 RGB LED matrix), driven over the Pixoo's local HTTP API. No cloud, no
-Divoom account.
+Your Claude and Codex usage, and any Home Assistant sensor, on a [Divoom Pixoo 64](https://divoom.com/products/pixoo-64). It talks to the panel over your own network. No Divoom account is needed.
 
-Home Assistant renders each purpose-built 64×64 frame (Pillow, already bundled
-with HA) and pushes it to the panel over your LAN.
+<!-- IMAGE: docs/images/sheet.png is the overview of all pages. -->
+![Example pages](docs/images/sheet.png)
 
-![Pixoo Claude — normal and full states](docs/preview.png)
+## Install
 
-## What it shows
+You need Home Assistant 2026.12 or newer, [HACS](https://hacs.xyz), and the panel on the same network.
 
-The panel rotates through **pages**, each shown for a configurable interval:
+1. In HACS, open the menu and choose **Custom repositories**.
+2. Add `https://github.com/ijtan/pixoo-claude-hacs` as an **Integration**.
+3. Download **Pixoo Claude** and restart Home Assistant.
+4. Go to **Settings > Devices & services > Add integration** and choose **Pixoo Claude**.
+5. Enter the IP address of the panel. The Divoom app shows it in the device settings.
 
-**Claude usage** (from the [hass-claude-usage](https://github.com/trickv/hass-claude-usage)
-integration):
-- *Normal* — a Claude critter + clock header, then **Session** and **Week**
-  usage as colour-coded bars (green → amber → red), each with its own reset
-  countdown.
-- *When a limit is hit* — the maxed metric flips to **red / FULL** with its reset
-  time, and your **Extra-usage credits** appear as an amount/total (e.g.
-  `240 / 500`) instead of a bar.
+Give the panel a fixed address in your router. If it does change, choose **Reconfigure** in the menu of the integration.
 
-**Monitored sensors** — each sensor you add (see below) appears as a labelled
-bar; up to two share a page. A sensor that crosses its alert threshold can
-**flash** and, optionally, **take over** the screen until it clears.
+## Claude and Codex
 
-Extras: a bar **blinks** as it approaches its limit, the Claude mascot can do a
-gentle idle **dance**, bars can show **remaining instead of used**, and the panel
-can fall back to the Divoom **cloud channel** when there's nothing to show.
+These pages appear by themselves when one of these integrations is set up:
 
-## Requirements
+- [Claude Usage](https://github.com/trickv/hass-claude-usage)
+- [Codex Usage](https://github.com/LucaFSmart/codex-usage)
 
-- A Divoom Pixoo 64 on your LAN with a reachable IP (the Divoom app shows it; a
-  static DHCP lease is recommended). Enable **LAN control** in the Divoom app.
-- Home Assistant with HACS.
-- *(Optional, for the Claude page)* the
-  [hass-claude-usage](https://github.com/trickv/hass-claude-usage) integration
-  installed and reporting sensors.
+The page comes forward once when you pass 50, 75 and 90 %.
 
-## Installation (HACS custom repository)
+<!-- IMAGE: usage page, normal and full. -->
 
-1. HACS → ⋮ → **Custom repositories**.
-2. Add `https://github.com/ijtan/pixoo-claude-hacs` with category **Integration**.
-3. Install **Pixoo Claude**, then restart Home Assistant.
-4. Settings → Devices & Services → **Add Integration** → search **Pixoo Claude**.
-5. Enter a name and your Pixoo's IP address.
+## Add a sensor
+
+On the integration page, choose **Add sensor** and pick an entity. That is all you have to do. Numbers, on/off, open/closed, times and plain words work.
+
+The second step is optional:
+
+- **Shown as**: bar, big number, trend line, gauge, status or countdown. Automatic picks what fits.
+- **Alerts**: a warning changes the colour. A critical value turns red and takes over the panel once, for a minute. Choose whether high or low values are bad.
+- **Only after**: how many minutes a value must stay bad. Use this for values with short spikes.
+- **Zero means off**: for devices that report 0 when they are switched off.
+
+Sensors share pages automatically.
+
+## Add a page
+
+Pages are optional. Choose **Add page** to decide yourself what goes together.
+
+| Page | For |
+|---|---|
+| **Sensors** | One to four of your sensors, in your order and layout |
+| **Usage limits** | Up to four percentages that reset, such as a data plan |
+| **Something that finishes** | A print, a wash or a dishwasher run. It appears while the job runs and shows when it is done |
+
+Every page can have its own time on screen, and can be hidden unless an entity is in a certain state.
+
+<!-- IMAGE: a sensor page, a usage page and a job page. -->
 
 ## Options
 
-Open the integration's **Configure** dialog:
+Choose the gear on the integration page for the time per page, colours, the clock, alerts, and showing what is left instead of what is used.
 
-| Option | Default | Description |
-|---|---|---|
-| IP address | — | Edit if the device IP changes |
-| Show Claude usage | on | Master switch for the Claude page. When off, the panel is handed back to the cloud channel |
-| Use the cloud channel when idle | off | When there's no active session (usage 0%), show the Divoom cloud channel; return automatically once usage resumes |
-| Show remaining instead of used | off | Display `100 − used %` rather than used %. Bars still redden as you run low |
-| Flash a bar at or above this % | 95 | A bar blinks past this usage (100%/FULL always flashes). Set to 100 to flash only when maxed |
-| Animate the Claude mascot | off | Gentle idle bob; pauses while a bar is flashing |
-| Seconds per page | 8 | How long each page stays up before rotating |
-| Breached sensors take over | on | A monitored sensor over its threshold shows alone until it clears, instead of waiting its rotation turn |
-| Sensor bars per page | 2 | How many monitored-sensor bars stack on one page (1–4); more = denser rows |
-| Show the clock | on | Header clock (top-right) |
-| Brightness | 80 | Panel brightness (0–100) |
+**Divoom channel when nothing is going on** hides usage pages you are not using. When no page is left, the panel shows its own channel.
 
-## Monitored sensors
+## Entities
 
-Add any HA sensor as a rotating page: on the integration's device, use
-**Add → Monitored sensor** (a config *subentry*). Add as many as you like;
-reconfigure or remove them the same way.
-
-| Field | Description |
+| Entity | Use |
 |---|---|
-| Entity | The sensor to track |
-| Label | Shown above the bar (defaults to the entity name) |
-| Minimum / Maximum value | Map the raw value to 0% / 100% on the bar |
-| Value display | Show a **percentage** or the **raw value** under the bar |
-| Unit | Suffix for raw display (blank = the entity's own unit) |
-| Alert threshold | Flash (and prioritise) at/above this. Percentage mode: 0–100; raw mode: the raw value. `0` = no alert |
-| Icon | Small glyph next to the label (none / bolt / calendar / star / dot / square) |
-| Accent color | Colour for the icon + label (the bar keeps its danger colour) |
+| Light | Brightness, on and off. Nothing is sent while the screen is off |
+| Image | The current page, for a dashboard |
+| Button | Next page |
+| Binary sensor | Whether the panel answers |
 
-## How it works
+The image changes with every page. If you do not want that in your history, exclude it from the [recorder](https://www.home-assistant.io/integrations/recorder/).
 
-The Pixoo is a network framebuffer — it can't compute a countdown itself, so HA
-renders the whole 64×64 frame and POSTs it via `Draw/SendHttpGif`. Notes:
+## Actions
 
-- Countdowns render at **minute resolution**; frames are pushed **only when the
-  content changes**, plus a periodic recovery re-push, to keep WiFi traffic
-  light.
-- **Animations** (flash, dance) are real multi-frame GIFs: one POST per frame,
-  sharing an incrementing `PicID`, looped on the device. The GIF id is synced
-  from the panel and reset every 32 frames to dodge the firmware's long-run
-  freeze — see [docs/ideas.md](docs/ideas.md).
-- Pages rotate on a timer; a watched entity changing re-renders the current page
-  without advancing the carousel.
+```yaml
+action: pixoo_claude.show_message
+data:
+  title: Washing machine
+  text: The laundry is done
+  icon: washer
+  severity: info      # info, warning or critical
+  duration: 20        # seconds
+```
+
+```yaml
+action: pixoo_claude.show_page
+data:
+  page: Claude        # the title of a page
+  duration: 30        # optional
+```
+
+`pixoo_claude.next_page` turns the page, or closes a message. With more than one panel, add `config_entry_id` to choose one.
+
+## Upgrade from 1.x
+
+Update in HACS and restart. Your panel, options and sensors are kept.
+
+- **No more flicker.** Version 1 uploaded small animations. The panel keeps playing an old one for a few seconds after the page changes. Version 2 sends single pictures only.
+- **Brightness** is now the light entity. The old option is no longer used.
+- **The IP address** is now under **Reconfigure**.
+- **Alert levels** are in the sensor's own unit and are no longer limited to the range of the bar. A sensor that could not reach its level before may now behave differently.
+- **Sensors in percentage mode** show their own unit instead of always `%`.
+- A sensor that becomes unavailable stays on its page and is marked, instead of disappearing.
+
+To go back, download 1.0.16 in HACS. It can read the new settings, but does not show pages.
+
+## If something is wrong
+
+- **The panel cannot be reached**: check that it is on and that the address is right. The integration keeps trying, at most five minutes apart.
+- **A repair says an entity does not exist**: open the sensor or page it names and pick another entity.
+- **Reporting a problem**: attach the diagnostics from the menu of the integration. They do not contain your address or names of sensors, but do contain entity ids.
+
+## Develop
+
+[docs/widgets.md](docs/widgets.md) explains how to design pages on your computer without a panel. [docs/DESIGN.md](docs/DESIGN.md) explains how it all fits together.
+
+```bash
+pip install -r requirements-test.txt
+pytest
+```
+
+A push to `main` that changes the integration is released after all tests pass. The last number of the version goes up by itself. For a larger step, write the version in `manifest.json`.
 
 ## Credits
 
-Inspired by the [Mini Screen ESP32](https://github.com/ijtan/mini-screen-esp32-hacs)
-integration, which shows the same Claude sensors on a monochrome OLED. Push
-strategy follows [SomethingWithComputers/pixoo](https://github.com/SomethingWithComputers/pixoo)
-and [gickowtf/pixoo-homeassistant](https://github.com/gickowtf/pixoo-homeassistant).
-
-## Disclaimer
-
-Not affiliated with Anthropic or Divoom. "Claude" is a trademark of Anthropic.
+Not affiliated with Anthropic, OpenAI or Divoom. Claude is a trademark of Anthropic.

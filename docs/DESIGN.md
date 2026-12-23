@@ -21,6 +21,14 @@ Uploaded multi-frame GIFs loop forever on the panel, and the old loop keeps show
 - Page switch: cancel the burst between requests, let the request in flight finish, push the new still.
 - Failure: exponential back-off, log once, start a new session, push the *current* page.
 
+## What is shown first
+The rotation shows the pages worth showing, in order. A page counts its time from the moment it is on the panel.
+Something may go in front for a limited time: a critical sensor (its whole page, once per alert), a message, a requested page, or a usage milestone. The newest goes first; what it covered comes back if it has time left. A milestone never covers the others.
+With no page left, the panel gets its own channel back, once.
+
+## Tests
+`tests/ha/fakes.py` has a panel that keeps the rules above and shows the flicker when they are broken, and a clock that only moves when told. `tests/pure/` runs with only Pillow.
+
 ## Pages
 | Page | Use |
 |---|---|

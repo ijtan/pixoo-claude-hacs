@@ -138,7 +138,12 @@ def draw_tile(
     label = label_text(cell.reading.label)
     if label:
         head, box = box.cut_top(SMALL.height, 2 if box.h < TALL else 3)
-        draw_label(canvas, head.x, head.y, head.w, label, theme.muted, centre=True)
+        # Chips stand close together, so their labels keep a little more apart.
+        side = 1 if box.w < 24 else 0
+        width = head.w - 2 * side
+        draw_label(
+            canvas, head.x + side, head.y, width, label, theme.muted, centre=True
+        )
     note = cell.note if box.h >= 15 else ""
     below: Box | None = None
     if note:
@@ -156,9 +161,7 @@ def draw_tile(
         box = Box(box.x, top, box.w, min(LARGE.height, box.bottom - top))
     draw_value(cell, box, ways)
     if note and below is not None:
-        draw_label(
-            canvas, below.x, below.y, below.w, note, theme.muted, centre=True
-        )
+        draw_label(canvas, below.x, below.y, below.w, note, theme.muted, centre=True)
         return None
     return below
 

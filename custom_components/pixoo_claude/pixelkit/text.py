@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-import unicodedata
+import re
 from typing import TYPE_CHECKING
+import unicodedata
 
 from .fonts import MEDIUM, SMALL
 
@@ -18,6 +19,7 @@ UNKNOWN = "?"
 _LONGEST = 400
 """Anything longer cannot fit on 64 pixels, so do not spend time on it."""
 
+# ruff: noqa: RUF001 - these characters are what the table is for.
 _REPLACE = {
     "ß": "ss", "æ": "ae", "Æ": "AE", "œ": "oe", "Œ": "OE", "ø": "o", "Ø": "O",
     "đ": "d", "Đ": "D", "ħ": "h", "Ħ": "H", "ł": "l", "Ł": "L", "ı": "i",
@@ -32,17 +34,75 @@ _REPLACE = {
 _GREEK = dict(
     zip(
         "αβγδεζηθικλμνξοπρσςτυφχψω",
-        "a b g d e z i th i k l u n x o p r s s t y f ch ps o".split(),
+        [
+            "a",
+            "b",
+            "g",
+            "d",
+            "e",
+            "z",
+            "i",
+            "th",
+            "i",
+            "k",
+            "l",
+            "u",
+            "n",
+            "x",
+            "o",
+            "p",
+            "r",
+            "s",
+            "s",
+            "t",
+            "y",
+            "f",
+            "ch",
+            "ps",
+            "o",
+        ],
         strict=True,
     )
 )
 _CYRILLIC = dict(
     zip(
         "абвгдежзиклмнопрстуфхцчшщъыьэюяєіґ",
-        (
-            "a b v g d e zh z i k l m n o p r s t u f h ts ch sh sch . y . e yu ya"
-            " e i g"
-        ).split(),
+        [
+            "a",
+            "b",
+            "v",
+            "g",
+            "d",
+            "e",
+            "zh",
+            "z",
+            "i",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p",
+            "r",
+            "s",
+            "t",
+            "u",
+            "f",
+            "h",
+            "ts",
+            "ch",
+            "sh",
+            "sch",
+            ".",
+            "y",
+            ".",
+            "e",
+            "yu",
+            "ya",
+            "e",
+            "i",
+            "g",
+        ],
         strict=True,
     )
 )
@@ -90,7 +150,7 @@ def label_text(text: object) -> str:
 
 
 def unit_text(unit: object) -> str:
-    """A unit for the small font, keeping its case when every letter exists."""
+    """Write a unit for the small font, keeping its case when every letter exists."""
     cleaned = clean(unit)
     return cleaned if SMALL.has(cleaned) else cleaned.upper()
 
@@ -120,13 +180,14 @@ def shorten(text: str, font: Font, width: int) -> str:
         text = swapped or text
         if font.width(text) <= width:
             return text
-    words = text.split(" ")
+    # Cut between words, and at the joints of names such as "part-12_v3".
+    words = re.split(r"(?<=[ \-_/])", text)
     while len(words) > 1:
         words.pop()
-        shorter = " ".join(words).rstrip("-/,:(+&")
+        shorter = "".join(words).rstrip(" -_/,:(+&")
         if len(shorter) > 1 and font.width(shorter) <= width:
             return shorter
-    word = words[0]
+    word = words[0].rstrip()
     while word:
         word = word[:-1]
         candidate = word.rstrip("-_/,.:(") + "."

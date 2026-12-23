@@ -9,13 +9,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
 from layout_check import problems
 from PIL import Image, ImageChops
 from pixelkit import FRAME_MS, MAX_FRAMES, render
 from pixelkit.model import Page, Style
 from pixelkit.pages import compose, count_frames
 from preview import EXAMPLES, load_pages
+import pytest
 
 GOLDEN = Path(__file__).resolve().parents[1] / "golden"
 PAGES = load_pages(EXAMPLES)

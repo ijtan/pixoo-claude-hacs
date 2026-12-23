@@ -66,9 +66,7 @@ def _hero(cell: Cell) -> None:
             shown.draw(cell.canvas, x, y, cell.theme.muted, cell.theme.muted)
         if graph:
             place = Box(box.x, box.bottom - 8, box.w, 8)
-            draw_graph(
-                cell.canvas, place, cell.reading.history, cell.fill, cell.theme
-            )
+            draw_graph(cell.canvas, place, cell.reading.history, cell.fill, cell.theme)
 
 
 def _room(cell: Cell, inner: int) -> tuple[int, int]:
@@ -83,9 +81,9 @@ def _room(cell: Cell, inner: int) -> tuple[int, int]:
         width = 2 * int(math.sqrt(inner**2 - font.height**2))
         room = (font.height, width)
         if cell.word:
-            if font is not LARGE and font.height < XLARGE.height:
-                if font.width(cell.word.upper()) <= width:
-                    break
+            wide = font.width(cell.word.upper()) > width
+            if font in (MEDIUM, SMALL) and not wide:
+                break
             continue
         value = fit_value(cell.ways, (font,), width)
         if value.font is font and value.parts in cell.ways.good:

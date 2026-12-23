@@ -10,7 +10,7 @@ from ..canvas import SAFE, Box
 from ..fonts import HUGE, LARGE, MEDIUM, SMALL, XLARGE
 from ..model import Severity
 from ..numbers import MISSING, Ways, age, coarse, duration, finite, percent
-from ..parts import draw_bar, draw_label, fit_value
+from ..parts import draw_bar, draw_icon, draw_label, fit_value
 from ..text import fit, label_text
 from .chrome import (
     BODY,
@@ -23,7 +23,6 @@ from .chrome import (
 
 if TYPE_CHECKING:
     from ..canvas import Canvas
-    from ..fonts import Font
     from ..model import Meter, Style, UsagePage
     from ..theme import Colour, Theme
 
@@ -58,7 +57,7 @@ def _face(meter: Meter, style: Style, theme: Theme, lit: bool) -> _Face:
     if used is None:
         note = "no data" if old is None else age(old)
         return _Face(
-            label, MISSING, None, note.upper(), "--" if old is None else coarse(old),
+            label, MISSING, None, note.upper(), "" if old is None else coarse(old),
             None, None, False, theme.muted, theme.muted, theme.muted,
         )  # fmt: skip
     whole = percent(used)
@@ -140,7 +139,7 @@ def draw(
         title = page.meters[0].label or page.title
         draw_header(canvas, style, theme, title, brand=page.brand, lift=lift)
         _single(canvas, BODY, faces[0], theme)
-    elif len(faces) == 4 or len(set(brands)) > 1 and len(faces) > 2:
+    elif len(faces) == 4 or (len(set(brands)) > 1 and len(faces) > 2):
         _groups(canvas, faces, brands, theme, lift)
     else:
         draw_header(canvas, style, theme, page.title, brand=page.brand, lift=lift)
@@ -155,7 +154,7 @@ def draw(
 
 
 def _single(canvas: Canvas, box: Box, face: _Face, theme: Theme) -> None:
-    """One meter over the whole page."""
+    """Draw one meter over the whole page."""
     top, rest = box.cut_top(HUGE.height, 5)
     bar, foot = rest.cut_top(8, 5)
     ways = face.time if face.full and face.time else face.number
@@ -176,35 +175,55 @@ def _single(canvas: Canvas, box: Box, face: _Face, theme: Theme) -> None:
 
 
 def _half(canvas: Canvas, box: Box, face: _Face, theme: Theme) -> None:
-    """One of two meters: words left, number right, bar below."""
+    """Draw one of two meters: words left, number right, bar below."""
+    if face.full:
+        _half_full(canvas, box, face, theme)
+        return
     line, rest = box.cut_top(XLARGE.height, 3)
-    # The number leaves room for the label and for what goes under it.
-    label_width = min(max(SMALL.width(face.label), 25), 34)
-    fonts: tuple[Font, ...] = (XLARGE, LARGE, MEDIUM)
-    ways = face.time if face.full and face.time else face.number
-    value = fit_value(ways, fonts, line.w - label_width - 4)
-    unit = face.ink if face.full else theme.muted
+    # The number leaves room for the label.
+    label_width = min(SMALL.width(face.label), 34)
+    fonts = (XLARGE, LARGE, MEDIUM)
+    value = fit_value(face.number, fonts, line.w - label_width - 4)
     y = line.bottom - value.height
-    value.draw(canvas, line.right - value.width, y, face.ink, unit)
+    value.draw(canvas, line.right - value.width, y, face.ink, theme.muted)
     left = line.w - value.width - 3
     draw_label(canvas, line.x, line.y, left, face.label, theme.muted)
-    y = line.y + SMALL.height + 2
-    if face.full:
-        canvas.text(line.x, y, "FULL", MEDIUM, face.ink)
-    elif face.time:
+    if face.time:
         time = fit_value(face.time, (MEDIUM, SMALL), left)
         time.draw(canvas, line.x, line.bottom - time.height, theme.ink, face.side)
     elif face.note:
         text, font = fit(face.note, (MEDIUM, SMALL), left)
         canvas.text(line.x, line.bottom - font.height, text, font, face.side)
     draw_bar(
-        canvas, Box(rest.x, rest.y, rest.w, 5), face.share, face.fill, theme,
+        canvas,
+        Box(rest.x, rest.y, rest.w, 5),
+        face.share,
+        face.fill,
+        theme,
         pace=face.pace,
-    )  # fmt: skip
+    )
+
+
+def _half_full(canvas: Canvas, box: Box, face: _Face, theme: Theme) -> None:
+    """Draw a used-up meter, where the wait is the message."""
+    head, rest = box.cut_top(SMALL.height, 2)
+    word = "FULL"
+    canvas.rightward(head.right, head.y, word, SMALL, face.ink)
+    room = head.w - SMALL.width(word) - 4
+    draw_label(canvas, head.x, head.y, room, face.label, theme.muted)
+    line, bar = rest.cut_top(LARGE.height, 2)
+    if face.time:
+        draw_icon(canvas, line.x, line.y + 1, "timer", face.ink)
+        value = fit_value(face.time, (LARGE, MEDIUM), line.w - 12)
+        value.draw(canvas, line.right - value.width, line.y, face.ink, face.ink)
+    elif face.note:
+        text, font = fit(face.note, (MEDIUM, SMALL), line.w)
+        canvas.rightward(line.right, line.y + 1, text, font, face.ink)
+    draw_bar(canvas, bar, 1.0, face.fill, theme)
 
 
 def _line(canvas: Canvas, box: Box, face: _Face, theme: Theme) -> None:
-    """A compact meter: label and number, then bar and time."""
+    """Draw a compact meter: label and number, then bar and time."""
     side = 19
     y = box.y + (box.h - 13) // 2
     text = "FULL" if face.full else ""

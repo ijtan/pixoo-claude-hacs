@@ -7,6 +7,8 @@ What the panel does to colour, and the rules that follow:
 * Blue mixed into orange reads as red or pink. Oranges here carry little blue.
 * Bright areas bloom into thin strokes. The background is always black (LEDs
   off), and white is used for text only, never for fills.
+* OK, warning and critical stay apart for colour-blind eyes too. Check a new
+  theme with any CVD tool. The value also turns from ink to colour.
 * There are three text levels at most: ink, muted, and a status colour.
 """
 
@@ -79,7 +81,7 @@ THEMES: dict[str, Theme] = {
         ink=(240, 240, 235),
         muted=(164, 172, 196),
         track=(46, 48, 62),
-        ok=(40, 210, 110),
+        ok=(20, 210, 140),
         warn=(255, 176, 0),
         critical=(255, 48, 40),
         accent=(40, 170, 255),
@@ -101,8 +103,8 @@ THEMES: dict[str, Theme] = {
         ink=(248, 248, 236),
         muted=(168, 160, 128),
         track=(58, 56, 44),
-        ok=(150, 226, 30),
-        warn=(253, 160, 24),
+        ok=(160, 230, 50),
+        warn=(255, 140, 20),
         critical=(249, 30, 100),
         accent=(80, 214, 240),
         title=(230, 214, 90),
@@ -112,9 +114,9 @@ THEMES: dict[str, Theme] = {
         ink=(255, 214, 160),
         muted=(196, 120, 60),
         track=(66, 34, 16),
-        ok=(255, 150, 30),
-        warn=(255, 96, 10),
-        critical=(255, 24, 24),
+        ok=(255, 220, 160),
+        warn=(255, 150, 0),
+        critical=(255, 10, 40),
         accent=(255, 170, 60),
         title=(255, 170, 60),
         brands={"claude": (255, 130, 40), "codex": (230, 170, 110)},
@@ -137,7 +139,7 @@ DEFAULT_THEME = "dark"
 ACCENTS: dict[str, Colour] = {
     "white": (240, 240, 235),
     "orange": (232, 126, 50),
-    "green": (40, 210, 110),
+    "green": (20, 210, 140),
     "amber": (255, 176, 0),
     "red": (255, 48, 40),
     "blue": (60, 130, 255),

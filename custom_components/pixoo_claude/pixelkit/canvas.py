@@ -157,9 +157,7 @@ class Canvas:
         self._stamp(text, box, colour, tuple(lit))
         return end
 
-    def centred(
-        self, box: Box, y: int, text: str, font: Font, colour: Colour
-    ) -> None:
+    def centred(self, box: Box, y: int, text: str, font: Font, colour: Colour) -> None:
         """Draw text centred between the sides of a box."""
         self.text(box.x + (box.w - font.width(text)) // 2, y, text, font, colour)
 

@@ -9,7 +9,7 @@ from ..fonts import MEDIUM, SMALL, WORD, XLARGE
 from ..icons import BIG_CHECK, FLAG, get_icon, scaled
 from ..model import Severity
 from ..numbers import Ways, duration, finite, percent
-from ..parts import draw_bar, draw_icon, draw_label, fit_value
+from ..parts import draw_bar, draw_icon, draw_label, fit_value, numerals_up_to
 from ..text import clean, fit, label_text, wrap
 from ..widgets import Cell
 from .chrome import BODY, draw_header
@@ -37,11 +37,18 @@ def draw(
         _done(canvas, page, theme)
         return
 
-    top, rest = BODY.cut_top(XLARGE.height, 4)
-    bar, rest = rest.cut_top(7, 4)
     progress = finite(page.progress)
     share = None if progress is None else min(100.0, max(0.0, progress)) / 100
-    draw_bar(canvas, bar, share, tint if lit else theme.track, theme)
+    top, rest = BODY.cut_top(XLARGE.height, 4)
+    bar, rest = rest.cut_top(7, 4)
+    if share is None or (share == 0 and not calm):
+        # An empty bar would claim that it has only just begun.
+        end = bar.bottom
+        if calm and not page.finish_at.strip():
+            end = rest.y + MEDIUM.height  # nor are there any facts to show
+        top = Box(top.x, top.y, top.w, end - top.y)
+    else:
+        draw_bar(canvas, bar, share, tint if lit else theme.track, theme)
     if calm:
         _running(canvas, page, theme, top, rest, share)
     else:
@@ -57,7 +64,7 @@ def _running(
     rest: Box,
     share: float | None,
 ) -> None:
-    """The time left on top, then the facts."""
+    """Draw the time left on top, then the facts."""
     left = finite(page.remaining_s)
     timed = left is not None and left > 0
     done = None
@@ -67,9 +74,10 @@ def _running(
     if big is None:
         _word(canvas, top, page.state or "--", theme, theme.ink)
     else:
-        value = fit_value(big, (XLARGE, MEDIUM), top.w)
+        value = fit_value(big, numerals_up_to(top.h), top.w)
         x = top.x + (top.w - value.width) // 2
-        value.draw(canvas, x, top.y, theme.ink, theme.muted)
+        y = top.y + (top.h - value.height) // 2
+        value.draw(canvas, x, y, theme.ink, theme.muted)
 
     # Percent on the left, the clock time it ends on the right. Alone, either
     # goes in the middle.
@@ -141,7 +149,7 @@ def _readings(canvas: Canvas, page: JobPage, box: Box, theme: Theme) -> None:
 
 
 def _done(canvas: Canvas, page: JobPage, theme: Theme) -> None:
-    """A big tick, or a warning sign if it ended badly."""
+    """Draw a big tick, or a warning sign if it ended badly."""
     good = page.severity == Severity.OK
     tint = theme.status(page.severity)
     rows = BIG_CHECK if good else scaled(get_icon("alert") or ("",), 2)

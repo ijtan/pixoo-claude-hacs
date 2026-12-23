@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import pytest
 from pixelkit import fonts, icons, numbers, text
 from pixelkit.canvas import Canvas
 from pixelkit.critter import SPRITE, draw_critter
 from pixelkit.model import Meter, Style, UsagePage
 from pixelkit.pages import compose
+import pytest
 
 FONTS = [fonts.SMALL, fonts.MEDIUM, fonts.LARGE, fonts.XLARGE, fonts.HUGE, fonts.WORD]
 
@@ -54,7 +54,7 @@ def test_icons_are_square() -> None:
         ("毛衣-12", "?-12"),
         ("🌡️ Kitchen", "Kitchen"),
         ("a\n b\u00a0c", "a b c"),
-        ("“quoted” – text…", '"quoted" - text...'),
+        ("“quoted” \u2013 text…", '"quoted" - text...'),
         (None, ""),
         (12, "12"),
     ],
@@ -134,7 +134,8 @@ def test_duration(seconds: float | None, shown: str, coarse: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("used", "shown"), [(0, 0), (0.2, 1), (47.5, 48), (99.7, 99), (100, 100), (180, 100)]
+    ("used", "shown"),
+    [(0, 0), (0.2, 1), (47.5, 48), (99.7, 99), (100, 100), (180, 100)],
 )
 def test_percent_ends_are_exact(used: float, shown: int) -> None:
     """0 and 100 mean exactly that."""

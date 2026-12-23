@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
+import math
 
 from .text import unit_text
 
 HOUR = 3600
 DAY = 24 * HOUR
+
+_NOT_A_NUMBER = (TypeError, ValueError, OverflowError)
 
 type Part = tuple[str, str]
 """A number and the small letters after it, such as ("4", "h")."""
@@ -38,12 +40,12 @@ _OBVIOUS = ("°", "%", "ppm", "PPM", "ppb", "PPB", "lx", "hPa", "HPA", "RPM", "d
 
 
 def finite(value: float | None) -> float | None:
-    """The value, or None when it is missing, nan or infinite."""
+    """Return the value, or None when it is missing, nan or infinite."""
     if value is None:
         return None
     try:
         number = float(value)
-    except (TypeError, ValueError, OverflowError):
+    except _NOT_A_NUMBER:
         return None
     return number if math.isfinite(number) else None
 
@@ -62,9 +64,7 @@ def _auto_decimals(value: float) -> int:
     return 1 if abs(value * 10 - round(value * 10)) < 0.05 else 2
 
 
-def number(
-    value: float | None, unit: str = "", precision: int | None = None
-) -> Ways:
+def number(value: float | None, unit: str = "", precision: int | None = None) -> Ways:
     """Ways to write a value.
 
     Without a wanted precision, decimals may go as long as two digits remain,
@@ -109,7 +109,7 @@ def number(
 
 
 def _brief(unit: str) -> str:
-    """A home uses one temperature scale, so its letter says nothing new."""
+    """Drop the scale's letter: a home uses one, so it says nothing new."""
     return "°" if unit in ("°C", "°F") else unit
 
 
@@ -143,7 +143,7 @@ def duration(seconds: float | None) -> Ways:
 
 
 def joined(parts: Parts) -> str:
-    """The same as plain text, such as "4h39m"."""
+    """Write it as plain text, such as "4h39m"."""
     return "".join(digits + letters for digits, letters in parts)
 
 

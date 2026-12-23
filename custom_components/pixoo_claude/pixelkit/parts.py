@@ -188,6 +188,9 @@ def draw_bar(
 def squeeze(history: Sequence[float | None], columns: int) -> list[float | None]:
     """Average history into columns. Short histories stay at the right edge."""
     values = [finite(value) for value in history]
+    # A sensor younger than the graph starts at the left edge all the same.
+    while values and values[0] is None:
+        values.pop(0)
     if len(values) <= columns:
         if len(values) < 2 or len(values) >= columns:
             return values

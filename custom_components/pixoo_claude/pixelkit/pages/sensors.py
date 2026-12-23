@@ -42,7 +42,7 @@ def _slots(layout: Layout, count: int, body: Box) -> list[Box]:
     if layout is Layout.HERO:
         chips = 15
         top, foot = body.cut_top(body.h - chips - 4, 4)
-        return [top, *foot.columns(count - 1, 4 if count == 3 else 3)]
+        return [top, *foot.columns(count - 1, 4 if count == 3 else 1)]
     if layout is Layout.GRID:
         if count == 2:
             return body.columns(2, 4)

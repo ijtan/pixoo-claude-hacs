@@ -39,7 +39,8 @@ def sparkline(cell: Cell) -> None:
             cell.reading.history,
             cell.fill,
             cell.theme,
-            levels=cell.levels,
+            # In a tile the graph is too low for a level to be told apart.
+            levels=cell.levels if place.h >= 9 else (),
             tip=None if cell.stale else cell.ink,
         )
 

@@ -5,8 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from ..canvas import SAFE, SIZE, Box
-from ..critter import WIDTH as CRITTER_WIDTH
-from ..critter import draw_critter
+from ..critter import WIDTH as CRITTER_WIDTH, draw_critter
 from ..fonts import SMALL
 from ..icons import ICON_SIZE
 from ..parts import draw_icon, draw_label, has_icon

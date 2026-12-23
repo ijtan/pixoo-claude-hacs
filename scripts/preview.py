@@ -30,18 +30,18 @@ from __future__ import annotations
 import argparse
 import contextlib
 import dataclasses
+from datetime import datetime
 import json
+from pathlib import Path
+import subprocess
 import sys
 import time
-from datetime import datetime
-from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "custom_components" / "pixoo_claude"))
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont  # noqa: E402
-
 import pixelkit  # noqa: E402
 from pixelkit import model  # noqa: E402
 
@@ -52,7 +52,9 @@ PAGE_TYPES = {
     "message": model.MessagePage,
 }
 ENUMS = {
-    "severity": lambda v: model.Severity[v.upper()] if isinstance(v, str) else model.Severity(v),
+    "severity": lambda v: (
+        model.Severity[v.upper()] if isinstance(v, str) else model.Severity(v)
+    ),
     "widget": model.WidgetKind,
     "layout": model.Layout,
 }
@@ -77,7 +79,18 @@ class Fixtures:
         states = source.get("entities") or source.get("states") or {}
         if isinstance(states, list):
             states = {item["entity_id"]: item for item in states}
-        stamp = source.get("at") or source.get("captured_at") or self.data["captured_at"]
+        # A saved moment may hold bare states. History then comes from the main
+        # capture, which is good enough to judge how a graph looks.
+        whole = self.data.get("entities", {})
+        states = {
+            key: item
+            if isinstance(item, dict)
+            else {**whole.get(key, {}), "state": item, "last_changed": None}
+            for key, item in states.items()
+        }
+        stamp = (
+            source.get("at") or source.get("captured_at") or self.data["captured_at"]
+        )
         return states, datetime.fromisoformat(stamp)
 
 
@@ -100,7 +113,9 @@ def resolve(value: Any, scene: tuple[dict[str, Any], datetime] | None) -> Any:
         return [p if isinstance(p, int | float) else None for p in points]
     if pointer == "$age":
         changed = entity.get("last_changed")
-        return (now - datetime.fromisoformat(changed)).total_seconds() if changed else None
+        return (
+            (now - datetime.fromisoformat(changed)).total_seconds() if changed else None
+        )
     if state in ("unavailable", "unknown", None):
         return None
     if pointer == "$until":
@@ -186,7 +201,9 @@ def font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     return ImageFont.load_default(size)
 
 
-def contact_sheet(shots: list[tuple[str, Image.Image]], columns: int = 5) -> Image.Image:
+def contact_sheet(
+    shots: list[tuple[str, Image.Image]], columns: int = 5
+) -> Image.Image:
     """All pages on one picture, each with its name."""
     pitch, gap, caption = 5, 18, 22
     side = 64 * pitch
@@ -229,11 +246,12 @@ def run(args: argparse.Namespace) -> None:
         (args.out / folder).mkdir(parents=True, exist_ok=True)
     for theme in themes:
         shots = []
-        for name, page, style in pages:
-            if theme:
-                style = dataclasses.replace(style, theme=theme)
-            if args.remaining:
-                style = dataclasses.replace(style, show_remaining=True)
+        for name, page, wanted in pages:
+            style = dataclasses.replace(
+                wanted,
+                theme=theme or wanted.theme,
+                show_remaining=args.remaining or wanted.show_remaining,
+            )
             result = pixelkit.render(page, style)
             shots.append((name, result.still))
             if args.all_themes:
@@ -254,8 +272,6 @@ def newest(paths: list[Path]) -> float:
 
 def watch(args: argparse.Namespace) -> None:
     """Draw again whenever the pages or the code change."""
-    import subprocess
-
     command = [sys.executable, *(a for a in sys.argv if a != "--watch")]
     seen = 0.0
     print("Watching. Stop with Ctrl+C.")

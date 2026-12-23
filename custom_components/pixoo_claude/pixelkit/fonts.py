@@ -1,4 +1,4 @@
-"""Pixel fonts, drawn for this project (same licence as the repository).
+"""Pixel fonts, drawn for this project. Nothing here comes from another font.
 
 Sizes follow the panel: its pixels are about 4 mm apart, so SMALL capitals are
 2 cm tall and MEDIUM ones nearly 3 cm. SMALL is for labels in capitals. Digits
@@ -264,7 +264,7 @@ def _digit(name: str, width: int, height: int, stroke: int) -> Glyph:
 
 
 def _numerals(name: str, width: int, height: int, stroke: int, gap: int) -> Font:
-    """A digits-only font with the few symbols a number needs."""
+    """Draw a digits-only font with the few symbols a number needs."""
     glyphs = {digit: _digit(digit, width, height, stroke) for digit in _SEGMENTS}
     flag = stroke
     one = []

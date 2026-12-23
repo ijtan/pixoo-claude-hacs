@@ -28,6 +28,12 @@ if TYPE_CHECKING:
     from ..theme import Colour, Theme
 
 
+WIDE = 44
+"""Boxes at least this wide are rows or heroes, narrower ones tiles or chips."""
+SMALL_SLOT = 20
+"""Rows below this height are short: they hold one line of digits."""
+
+
 class Slot(StrEnum):
     """The kinds of space a page gives to a widget, by shape."""
 
@@ -43,9 +49,9 @@ class Slot(StrEnum):
     @classmethod
     def of(cls, box: Box) -> Slot:
         """Tell the slot from the size of the box."""
-        if box.w >= 44:
+        if box.w >= WIDE:
             return cls.HERO if box.h >= 45 else cls.ROW
-        return cls.TILE if box.h >= 20 else cls.CHIP
+        return cls.TILE if box.h >= SMALL_SLOT else cls.CHIP
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,8 +94,16 @@ class Cell:
 
     @property
     def ways(self) -> Ways:
-        """Ways to write the value."""
-        return number(self.value, self.reading.unit, self.reading.precision)
+        """Ways to write the value.
+
+        In small slots a number of two digits needs no decimals, unless the
+        user asked for them. Then values line up and bars are equally long.
+        """
+        precision = self.reading.precision
+        small = self.box.h < SMALL_SLOT or self.box.w < WIDE
+        if precision is None and small and abs(self.value or 0) >= 10:
+            precision = 0
+        return number(self.value, self.reading.unit, precision)
 
     @property
     def calm(self) -> Colour:

@@ -8,8 +8,6 @@ addopts = "-p no:respx"
 [tool.ruff]
 target-version = "py314"
 line-length = 88
-# Version 1's renderer. It goes once nothing needs its pixel art.
-extend-exclude = ["custom_components/pixoo_claude/render.py"]
 
 [tool.ruff.lint]
 select = [

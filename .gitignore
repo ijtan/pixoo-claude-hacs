@@ -3,9 +3,16 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 .venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
 
 # Local preview / scratch images
 *.png
+/preview/
+!/docs/images/*.png
+!/tests/golden/*.png
+!/custom_components/pixoo_claude/brand/*.png
 
 # Editor / OS
 .vscode/

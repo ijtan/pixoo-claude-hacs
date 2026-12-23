@@ -155,6 +155,8 @@ class FakePanel:
                 return self._picture(payload)
             case "Channel/SetIndex":
                 self.channel = payload["SelectIndex"]
+            case "Channel/GetIndex":
+                return {"error_code": 0, "SelectIndex": self.channel}
             case "Channel/SetBrightness":
                 self.brightness = payload["Brightness"]
             case "Channel/OnOffScreen":

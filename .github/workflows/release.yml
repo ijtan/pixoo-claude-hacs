@@ -39,14 +39,12 @@ jobs:
       - name: Write the release notes
         env:
           LAST: ${{ steps.version.outputs.last }}
+          NEXT: ${{ steps.version.outputs.next }}
         run: |
           range=${LAST:+$LAST..}HEAD
-          {
-            echo "## Changes"
-            echo
-            git log --reverse --no-merges --pretty=format:'- %s%n' "$range" \
-              | grep -vE '^(- chore: bump version to .*)?$' || echo "- Maintenance release"
-          } > release_notes.md
+          git log --reverse --no-merges --pretty=format:'- %s%n' "$range" \
+            | { grep -vE '^(- chore: bump version to .*)?$' || true; } \
+            | python3 .github/release_notes.py CHANGELOG.md "$NEXT" > release_notes.md
 
       - name: Write the version in the manifest
         id: commit

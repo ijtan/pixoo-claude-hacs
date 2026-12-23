@@ -32,9 +32,9 @@ pytest
 
 ## Releases
 
-A push to `main` that changes the integration is released after all tests pass. The last number of the version goes up by itself. For a larger step, write the version in `manifest.json`.
+A push to `main` that changes the integration is released after all tests pass. The last number of the version goes up by itself. For a larger step, write the version in `manifest.json` and add a section to [CHANGELOG.md](CHANGELOG.md): breaking changes first, in a warning, then what is new and what is fixed. It becomes the top of the release notes.
 
-The first line of each commit becomes a line in the [release notes](https://github.com/ijtan/pixoo-claude-hacs/releases). Write it for users, in the style of the ones before it, such as `fix: a cleared alert leaves on time`.
+The first line of each commit also becomes a line in the [release notes](https://github.com/ijtan/pixoo-claude-hacs/releases). Write it for users, in the style of the ones before it, such as `fix: a cleared alert leaves on time`.
 
 ## License
 

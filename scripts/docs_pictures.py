@@ -32,6 +32,7 @@ STRIPS = {
     "usage": ("usage-two", "usage-full", "usage-four"),
     "sensors": ("sensors-power-low", "sensors-four-rows", "sensors-two"),
     "jobs": ("job-starting", "job-printing-temps", "job-done"),
+    "flights": ("flights-radar", "flights-radar-busy", "flights-overhead"),
     "messages": ("message-info", "message-word", "message-alert"),
 }
 """File name and the examples in it, side by side."""

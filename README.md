@@ -27,6 +27,7 @@
 - **Any sensor**: as a bar, big number, trend line, gauge, status or countdown.
 - **Alerts**: a critical value turns red and takes over the panel for a minute.
 - **Jobs**: the time left of a print, a wash or a dishwasher run.
+- **Flights**: a radar of the aircraft around you, and the one that flies over.
 - **Automations**: show a message or a page, turn the page, dim the screen.
 - **Local**: it talks to the panel over your own network. No Divoom account is needed.
 
@@ -95,6 +96,12 @@ You can also choose how a sensor looks and when it gives an alert. See [Sensors]
 ![Three panels: a dishwasher with 2 hours and 30 minutes left, a print at 42 %, and a print that is done](docs/images/jobs.png)
 
 Choose **Add page** to decide yourself what goes together. A page can hold up to four sensors, up to four limits that reset, or something that finishes. A job page appears while the job runs and shows when it is done. See [Pages](docs/guide.md#pages) in the guide.
+
+## Flights
+
+![Three panels: a radar with 5 aircraft, a radar with 40 aircraft, and an aircraft from Oslo to Berlin that is overhead](docs/images/flights.png)
+
+With the [Flightradar24](https://github.com/AlexandrErohin/home-assistant-flightradar24) integration, a radar shows the aircraft around you, and one that flies over takes the panel for a moment. See [Flights](docs/guide.md#flights) in the guide.
 
 ## Themes
 

@@ -25,6 +25,13 @@ The sensor has another unit now. Open it, check the levels and submit.
 
 Open the sensor or page it names and pick another entity. The message goes away by itself when the entity is back.
 
+## No aircraft appear
+
+Look at the sensor **Current in area** of Flightradar24 in Home Assistant.
+
+- **It says 0**: the area is small or the sky is empty. See [Flights](guide.md#flights) for a wide area. Flightradar24 may also be refusing requests for a while, which is in the log.
+- **It counts aircraft, but none takes over**: only those that pass within 2 km do, and at most one every 2 minutes. You can change the distance on the page.
+
 ## Report a problem
 
-[Open an issue](https://github.com/ijtan/pixoo-claude-hacs/issues/new/choose) and attach the diagnostics from the menu of the integration. They do not contain your address or names of sensors, but do contain entity ids.
+[Open an issue](https://github.com/ijtan/pixoo-claude-hacs/issues/new/choose) and attach the diagnostics from the menu of the integration. They do not contain your address or names of sensors, but do contain entity ids. Aircraft and their positions are left out, because they would tell where you live.

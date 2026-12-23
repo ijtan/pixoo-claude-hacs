@@ -26,10 +26,17 @@ Uploaded multi-frame GIFs loop forever on the panel, and the old loop keeps show
 
 ## What is shown first
 The rotation shows the pages worth showing, in order. A page counts its time from the moment it is on the panel.
-Something may go in front for a limited time: a critical sensor (its whole page, once per alert), a message, a requested page, or a usage milestone. The newest goes first; what it covered comes back if it has time left. A milestone never covers the others.
+Something may go in front for a limited time: a critical sensor (its whole page, once per alert), a message, a requested page, an aircraft overhead, or a usage milestone. The newest goes first; what it covered comes back if it has time left. An aircraft covers only a milestone, and a milestone covers nothing.
 Alerts are not queued. Each time the panel can show something, every page with a critical sensor that did not take over yet gets one turn. What came and went while the screen was off or away leaves nothing behind. After a turn the sensor rests for 10 minutes, so one that flaps does not own the panel.
+Aircraft are not queued either. One is picked at the moment it is overhead, and only if nothing better is in front. Then no other for 2 minutes, and not the same one until it was gone for 10.
 
 With no page left, the panel gets its own channel back, once.
+
+## Aircraft
+`flights.py` reads the `flights` and `bounds` of a Flightradar24 sensor. The middle of the area is home.
+- An update comes every 20 s, and an airliner flies 2 to 5 km in that time. So positions are moved along the heading, for at most 90 s, and the time overhead comes from the predicted closest approach. A position that the feed repeats keeps its age.
+- The radar is looked at again every 10 s while something flies. It is a value update like any other: single pictures, at least 5 s apart, and only when a lamp changes.
+- Positions, bounds and distances tell where somebody lives. They never go into diagnostics or the log, and `pixelkit` gets only distance and direction.
 
 ## Tests
 `tests/ha/fakes.py` has a panel that keeps the rules above and shows the flicker when they are broken, and a clock that only moves when told. `tests/pure/` runs with only Pillow.
@@ -40,6 +47,8 @@ With no page left, the panel gets its own channel back, once.
 | `UsagePage` | 1 to 4 usage meters with resets (Claude, Codex, anything with a quota) |
 | `SensorPage` | 1 to 4 readings, each with its own widget; layout chosen from the count unless set |
 | `JobPage` | something with an end: print, washer, dishwasher |
+| `RadarPage` | aircraft within a range of home, the nearest one named |
+| `OverheadPage` | the one aircraft above the house. Never in the rotation |
 | `MessagePage` | alerts and the `show_message` action |
 
 ## Compatibility

@@ -54,6 +54,8 @@ picture.still.save("office.png")   # a 64x64 Pillow image; picture.burst has the
 | `usage` | 1 to 4 quotas. One fills the page, two get big numbers, three make a table, four stand in two columns. Two brands get a column each, below their picture |
 | `sensors` | 1 to 4 readings in a layout |
 | `job` | Something with an end. The time left is the biggest thing. With an unknown progress the machine's picture stands where the bar would be, because an empty bar would claim the job has just begun |
+| `radar` | Aircraft within a range of home. The nearest is drawn as a small aircraft and named. In a crowd the dots shrink and lose their tails |
+| `overhead` | One aircraft: its route, the way it flies, type and altitude. Without a route its name takes that place |
 | `message` | An alert or a note. Sizes shrink, then the picture goes, before any word is lost |
 
 Reading a usage meter:
@@ -139,6 +141,17 @@ Any widget works in any place. Where one does not suit, the nearest that does is
 | `brand` | `claude` | `claude`, `codex`, or the name of an icon |
 | `owner` | | Name of the account. With two on one page, each gets a column |
 
+`Flight`, in the `flights` of a radar page and the `flight` of an overhead page. All of it may be missing:
+
+| Field | Meaning |
+|---|---|
+| `number`, `callsign` | The first one that is known is its name |
+| `airline`, `airline_code` | Name, and the IATA code that chooses the colours of the tail |
+| `aircraft_code`, `aircraft` | ICAO type such as `A20N`, and the full name in case there is none |
+| `origin`, `destination` | `{"code": "OSL", "city": "Oslo"}` |
+| `altitude_ft`, `climb_fpm`, `heading` | Feet, feet per minute, degrees |
+| `distance`, `bearing` | From home, in the unit of the page, and in degrees |
+
 Pages and style:
 
 | Type | Fields |
@@ -146,6 +159,8 @@ Pages and style:
 | `usage` | `title`, `meters`, `brand`, `highlight` (play the milestone frame) |
 | `sensors` | `title`, `readings`, `layout`, `highlight` |
 | `job` | `title`, `state`, `progress` (0 to 100), `remaining_s`, `finish_at` (a clock time as text), `detail`, `icon`, `severity`, `done`, `readings` (up to 3 small values) |
+| `radar` | `title` (not drawn), `flights`, `reach` (home to the outer ring), `unit` |
+| `overhead` | `title` (not drawn), `flight`, `home` (code of the local airport, drawn quieter) |
 | `message` | `title`, `text`, `icon`, `severity` |
 | `style` | `theme`, `clock` (text), `show_remaining`, `animate`, `show_dots` with `page_index` and `page_count` (a line along the bottom that shows which page this is) |
 

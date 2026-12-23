@@ -3,7 +3,7 @@
 [Back to the README](../README.md)
 
 - [Sensors](#sensors) and their [alerts](#alerts)
-- [Pages](#pages)
+- [Pages](#pages), such as [flights](#flights)
 - [Options](#options)
 - [Entities](#entities)
 
@@ -49,6 +49,7 @@ Pages are optional: sensors without a page of their own share automatic pages. C
 | **Sensors** | One to four of your sensors, in your order and layout |
 | **Usage limits** | Up to four percentages that reset, such as a data plan |
 | **Something that finishes** | A print, a wash or a dishwasher run. It appears while the job runs and shows when it is done |
+| **Flights** | A radar while aircraft are near, and the one that flies over you |
 
 Under **When and how long**, every page can have its own time on screen. It can also be hidden unless an entity is in a certain state.
 
@@ -75,6 +76,34 @@ A page with sensors has four layouts. **Automatic** follows the number of sensor
 Fill in what you have: **State**, **Progress**, **Time left** or **Finishes at**. One of them is enough. With a state, the next step asks in which states the job runs.
 
 Under **Details** you can add an icon, an extra line such as the name of the print, and up to two of your sensors. They are then only shown with the job. **Show done for** is how long the page stays after the end, 10 minutes unless you change it.
+
+### Flights
+
+![Three panels: a radar with 5 aircraft, a radar with 40 aircraft, and an aircraft from Oslo to Berlin that is overhead](images/flights.png)
+
+This page needs the [Flightradar24](https://github.com/AlexandrErohin/home-assistant-flightradar24) integration. It has two parts:
+
+- **The radar** is one of your pages while at least one aircraft is in the air within range. Your home is in the middle. The nearest aircraft is drawn larger, with its route, flight number and distance below. The green number is how many there are.
+- **An aircraft overhead** takes over the panel while it passes, for 10 to 30 seconds, once. Then your pages go on. A critical alert, a message or a page you asked for goes first. There are at least 2 minutes between two aircraft, so a busy airport does not own the panel. The same aircraft counts again after it was gone for 10 minutes. Nothing is shown later that passed while the screen was off.
+
+**Give it a wide area.** Positions arrive every 20 seconds, in which an aircraft flies 2 to 5 km. With an area of 1 km around your home it is gone before anyone knows. If your Flightradar24 area is that small and something else uses it, leave it and add a second one:
+
+1. Go to **Settings > Devices & services > Flightradar24** and choose **Add entry**.
+2. Enter **Radius in meters**: `50000` is 50 km. That is a good start. Take up to `100000` where few aircraft fly, and less near a busy airport. The area is a square, so it reaches this far to the north, south, east and west.
+3. Leave the update interval at 20 seconds or more. A second entry and a wide area both mean more requests, and Flightradar24 pauses you for some minutes when there are too many. If its log says so often, make the area smaller.
+4. On the page of your panel, choose **Add page**, then **Flights**. The sensor with the widest area is already chosen.
+
+| Setting | Default | What it does |
+|---|---|---|
+| **Flightradar24 sensor** | The widest area | Its sensor **Current in area** |
+| **Radar range** | The whole area | From your home to the outer ring |
+| **Overhead means within** | 2 km (1.2 mi) | How close it must pass, measured along the ground. 0 switches this part off |
+
+Distances follow the unit system of Home Assistant. Altitudes are in feet, as in aviation.
+
+Between two updates aircraft are moved along their last heading, so the moment overhead is a prediction. It can be some seconds off, more so when the aircraft turns. One without a new position for 90 seconds is no longer shown.
+
+**Only show when this entity**, under **When and how long**, hides the radar and also keeps aircraft from taking over.
 
 ## Options
 

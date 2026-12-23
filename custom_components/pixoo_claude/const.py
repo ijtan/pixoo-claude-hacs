@@ -27,6 +27,7 @@ CONF_BRIGHTNESS: Final = "brightness"
 # Entry options, version 1.2
 CONF_CODEX_ENABLED: Final = "codex_enabled"
 CONF_ALERT_SECONDS: Final = "alert_seconds"
+CONF_ALERT_COOLDOWN: Final = "alert_cooldown"
 CONF_HIGHLIGHTS: Final = "highlights"
 CONF_THEME: Final = "theme"
 CONF_COMBINE_USAGE: Final = "combine_usage"
@@ -42,6 +43,7 @@ DEFAULT_OPTIONS: Final[dict[str, object]] = {
     CONF_PAGE_SECONDS: 8,
     CONF_ALERT_PRIORITY: True,
     CONF_ALERT_SECONDS: 60,
+    CONF_ALERT_COOLDOWN: 10,
     CONF_HIGHLIGHTS: True,
     CONF_BARS_PER_PAGE: 2,
     CONF_SHOW_CLOCK: True,

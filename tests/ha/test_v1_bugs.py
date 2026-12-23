@@ -248,6 +248,7 @@ async def test_b17_options_work_while_the_panel_is_off(hass, home):
         "alerts": {
             "alert_priority": True,
             "alert_seconds": 30,
+            "alert_cooldown": 5,
             "highlights": True,
             "flash_threshold": 90,
         },

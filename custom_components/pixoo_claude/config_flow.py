@@ -37,6 +37,7 @@ from homeassistant.helpers.selector import (
 from .client import PixooClient, PixooError
 from .const import (
     CONF_ACTIVE_STATES,
+    CONF_ALERT_COOLDOWN,
     CONF_ALERT_PRIORITY,
     CONF_ALERT_SECONDS,
     CONF_ALERT_STATES,
@@ -282,6 +283,7 @@ OPTIONS_SCHEMA = vol.Schema(
                 {
                     vol.Required(CONF_ALERT_PRIORITY): BooleanSelector(),
                     vol.Required(CONF_ALERT_SECONDS): _number(5, 3600, "s"),
+                    vol.Required(CONF_ALERT_COOLDOWN): _number(0, 1440, "min"),
                     vol.Required(CONF_HIGHLIGHTS): BooleanSelector(),
                     vol.Required(CONF_FLASH_THRESHOLD): _number(50, 100, "%"),
                 }
@@ -302,6 +304,7 @@ WHOLE_OPTIONS = (
     CONF_PAGE_SECONDS,
     CONF_BARS_PER_PAGE,
     CONF_ALERT_SECONDS,
+    CONF_ALERT_COOLDOWN,
     CONF_FLASH_THRESHOLD,
 )
 

@@ -166,8 +166,109 @@ async def test_critical_takes_over_once_with_its_whole_page(hass, home):
     assert {p.readings[0].label for p in shown} == {"sensor.a", "sensor.c"}
     assert home.clock.now() > start
     await home.state("sensor.d", 10)
+    await home.wait(600)
     await home.state("sensor.d", 60)
     assert home.page.highlight, "a new alert counts again"
+
+
+def takeovers(home, since):
+    """Return the alert pages shown since a moment, one for each takeover."""
+    shown = [
+        (upload.at, home.painter.pages[upload.frames[0]])
+        for upload in home.panel.uploads
+        if upload.at >= since
+    ]
+    return [
+        (moment, current)
+        for index, (moment, current) in enumerate(shown)
+        if current.highlight and not (index and shown[index - 1][1].highlight)
+    ]
+
+
+@pytest.mark.parametrize("away", ["dark", "offline"])
+@pytest.mark.parametrize("still_critical", [True, False])
+async def test_alerts_nobody_could_see_do_not_queue(hass, home, away, still_critical):
+    """A night of crossings held the panel for an hour and a half."""
+    for name in "abcd":
+        hass.states.async_set(f"sensor.{name}", "10")
+    await home.set_up(*(sensor(f"sensor.{name}", critical=60) for name in "abcd"))
+    worker = home.entry.runtime_data.controller
+
+    async def reachable(yes):
+        if away == "dark":
+            await worker.async_set_screen(yes)
+        else:
+            home.panel.offline = not yes
+
+    await reachable(False)
+    for _ in range(30):
+        for value in (80, 10):
+            for name in "ab":
+                hass.states.async_set(f"sensor.{name}", str(value))
+            await home.wait(60)
+    if still_critical:
+        for name in "ab":
+            hass.states.async_set(f"sensor.{name}", "80")
+    await home.wait(5)
+    start = home.clock.now()
+    await reachable(True)
+    await home.wait(300)
+    assert len(takeovers(home, start)) == still_critical, "a and b share a page"
+    others = [
+        upload.at - start
+        for upload in home.panel.uploads
+        if upload.at >= start
+        and home.painter.pages[upload.frames[0]].readings[0].label == "sensor.c"
+    ]
+    assert others[0] < 30 + 60 + 10
+
+
+async def test_flapping_sensor_does_not_own_the_panel(hass, home):
+    for name in "ab":
+        hass.states.async_set(f"sensor.{name}", "10")
+    await home.set_up(
+        sensor("sensor.a", critical=60), sensor("sensor.b"), bars_per_page=1
+    )
+    start = home.clock.now()
+    count = len(home.panel.uploads)
+    for _ in range(300):
+        for value in (80, 10):
+            hass.states.async_set("sensor.a", str(value))
+            await home.wait(2)
+    shown = home.seen_since(start)
+    assert 1 <= len(takeovers(home, start)) <= 2
+    assert sum(p.readings[0].label == "sensor.b" for p in shown) > 50
+    assert any(
+        p.readings[0].severity is Severity.CRITICAL and not p.highlight for p in shown
+    ), "it still turns red"
+    assert len(home.panel.uploads) - count < 600
+
+
+async def test_alert_that_stays_takes_over_after_the_rest(hass, home):
+    hass.states.async_set("sensor.a", "10")
+    await home.set_up(sensor("sensor.a", critical=60), alert_cooldown=2)
+    start = home.clock.now()
+    await home.state("sensor.a", 80)
+    await home.state("sensor.a", 10)
+    await home.state("sensor.a", 80)
+    await home.wait(300)
+    moments = [moment - start for moment, _ in takeovers(home, start)]
+    assert len(moments) == 2
+    assert 120 <= moments[1] <= 130
+
+
+async def test_second_alert_on_a_page_starts_its_time_again(hass, home):
+    for name in "ab":
+        hass.states.async_set(f"sensor.{name}", "10")
+    await home.set_up(sensor("sensor.a", critical=60), sensor("sensor.b", critical=60))
+    await home.state("sensor.a", 80)
+    await home.wait(40)
+    await home.state("sensor.b", 80)
+    await home.state("sensor.b", 10)
+    await home.wait(40)
+    assert home.page.highlight, "a is still critical"
+    await home.wait(20)
+    assert not home.page.highlight, "and there is no second turn behind it"
 
 
 async def test_warning_does_not_take_over(hass, home):

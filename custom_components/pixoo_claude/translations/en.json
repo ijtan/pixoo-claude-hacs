@@ -61,11 +61,13 @@
             "data": {
               "alert_priority": "Critical sensors take over the panel",
               "alert_seconds": "Take over for",
+              "alert_cooldown": "Same sensor again after",
               "highlights": "Highlight usage at 50, 75 and 90 %",
               "flash_threshold": "Usage is critical from"
             },
             "data_description": {
               "alert_priority": "Once per alert. After that the page stays in the rotation, in red.",
+              "alert_cooldown": "A sensor that keeps crossing its level takes over at most this often. The page still turns red at once.",
               "highlights": "Shows the usage page once when a level is passed."
             }
           },
@@ -127,7 +129,7 @@
           "sections": {
             "alerts": {
               "name": "Alerts",
-              "description": "Leave the levels empty for no alert.",
+              "description": "Leave the levels empty for no alert. If you set a critical level on a power or temperature sensor, also fill in Only after. These values often spike, and 5 minutes is a good start.",
               "data": {
                 "direction": "What is bad",
                 "warn": "Warning from",

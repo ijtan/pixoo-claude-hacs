@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
+from functools import partial
 import logging
 from typing import Any
 
@@ -12,6 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CONF_ALERT_COOLDOWN,
     CONF_ALERT_PRIORITY,
     CONF_ALERT_SECONDS,
     CONF_BARS_PER_PAGE,
@@ -106,19 +108,20 @@ class Front:
     seconds: float
     created: float
     build: Callable[[float], Page | None]
-    needed: Callable[[float], bool] = lambda _now: True
-    expires: bool = True
-    """Drop it when nobody could see it in time."""
+    sensors: tuple[SensorSource, ...] = ()
+    """The critical sensors an alert is about."""
     until: float | None = None
 
     def is_over(self, now: float) -> bool:
         """Return True when it had its time or is not needed any more."""
-        if self.until is not None:
-            seen_enough = now >= self.until - self.seconds + SHORTEST_FRONT
-            return now >= self.until or (seen_enough and not self.needed(now))
-        if self.expires and now >= self.created + UNSEEN_LIMIT:
-            return True
-        return not self.needed(now)
+        critical = [sensor.is_critical(now) for sensor in self.sensors]
+        if self.until is None:
+            if self.sensors:
+                return True not in critical
+            return now >= self.created + UNSEEN_LIMIT
+        seen_enough = now >= self.until - self.seconds + SHORTEST_FRONT
+        cleared = bool(critical) and all(state is False for state in critical)
+        return now >= self.until or (seen_enough and cleared)
 
 
 class Director:
@@ -140,6 +143,7 @@ class Director:
         self._page_seconds = max(2.0, float(options[CONF_PAGE_SECONDS]))
         self._history = HistoryCache(hass, entry, wake)
         self._announced: set[str] = memory.keep("announced", None, set)
+        self._quiet_until: dict[str, float] = memory.keep("quiet", None, dict)
         self._fronts: list[Front] = []
         self._events = 0
         self._broken: set[str] = set()
@@ -315,7 +319,8 @@ class Director:
         now = self._now()
         for sensor in self._sensors.values():
             self._safely(sensor.config.label, sensor.observe, now)
-            self._check_alert(sensor, now)
+            if sensor.is_critical(now) is False:
+                self._announced.discard(sensor.config.key)
         for job in self._jobs.values():
             self._safely(job.title, job.observe, now)
         for key, usage in self._usage.items():
@@ -325,35 +330,65 @@ class Director:
             ):
                 self._highlight(key, now)
 
-    def _check_alert(self, sensor: SensorSource, now: float) -> None:
-        """Bring the page of a sensor forward, once per alert."""
-        critical = sensor.is_critical(now)
-        key = sensor.config.key
-        if critical is False:
-            self._announced.discard(key)
-        if not critical or key in self._announced:
-            return
-        self._announced.add(key)
-        if not self.options[CONF_ALERT_PRIORITY]:
-            return
-        page = next((page for page in self._pages if sensor in page.sensors), None)
-
-        def build(now: float) -> Page | None:
-            shown = page.build(now) if page else None
-            if isinstance(shown, SensorPage):
-                return replace(shown, highlight=True)
-            if isinstance(shown, JobPage) and shown.readings:
-                return shown
-            return SensorPage("", self._readings((sensor,), now), highlight=True)
-
-        self._add_front(
-            Reason.ALERT,
-            page.key if page else f"alert:{key}",
-            float(self.options[CONF_ALERT_SECONDS]),
-            build,
-            needed=lambda now: sensor.is_critical(now) is not False,
-            expires=False,
+    def _wants_alert(self, sensor: SensorSource, now: float) -> bool:
+        """Return True for a critical sensor that did not take over yet."""
+        return (
+            bool(self.options[CONF_ALERT_PRIORITY])
+            and sensor.config.key not in self._announced
+            and sensor.is_critical(now) is True
         )
+
+    def _bring_alerts_forward(self, now: float) -> None:
+        """Give every page with a new alert one turn before the others.
+
+        This looks at the present only, and only when the panel can show it. What
+        came and went while the screen was off or away leaves nothing behind.
+        """
+        for page in self._pages:
+            due = [
+                sensor
+                for sensor in page.sensors
+                if self._wants_alert(sensor, now)
+                and now >= self._quiet_until.get(sensor.config.key, now)
+            ]
+            waiting = next(
+                (
+                    front
+                    for front in self._fronts
+                    if front.reason is Reason.ALERT and front.key == page.key
+                ),
+                None,
+            )
+            if waiting is not None:
+                if waiting.until is None or not due:
+                    continue
+                self._fronts.remove(waiting)
+                due += [item for item in waiting.sensors if item not in due]
+            if due:
+                self._add_front(
+                    Reason.ALERT,
+                    page.key,
+                    float(self.options[CONF_ALERT_SECONDS]),
+                    partial(self._alert_page, page, tuple(due)),
+                    tuple(due),
+                )
+
+    def _alert_page(
+        self, page: PageSource, sensors: tuple[SensorSource, ...], now: float
+    ) -> Page:
+        shown = page.build(now)
+        if isinstance(shown, SensorPage):
+            return replace(shown, highlight=True)
+        if isinstance(shown, JobPage) and shown.readings:
+            return shown
+        return SensorPage("", self._readings(sensors, now), highlight=True)
+
+    def _alert_was_seen(self, front: Front, now: float) -> None:
+        """Do not repeat an alert, and leave a sensor that flaps some rest."""
+        rest = 60 * float(self.options[CONF_ALERT_COOLDOWN])
+        for sensor in front.sensors:
+            self._announced.add(sensor.config.key)
+            self._quiet_until[sensor.config.key] = now + rest
 
     def _highlight(self, key: str, now: float) -> None:
         page = next(page for page in self._pages if page.key == key)
@@ -374,7 +409,7 @@ class Director:
         key: str,
         seconds: float,
         build: Callable[[float], Page | None],
-        **more: Any,
+        sensors: tuple[SensorSource, ...] = (),
     ) -> None:
         self._events += 1
         self._fronts.append(
@@ -385,7 +420,7 @@ class Director:
                 seconds=seconds,
                 created=self._now(),
                 build=build,
-                **more,
+                sensors=sensors,
             )
         )
 
@@ -449,6 +484,7 @@ class Director:
     def scene(self, now: float) -> Scene:
         """Return what is worth showing."""
         self.observe()
+        self._bring_alerts_forward(now)
         built = [
             (page, content)
             for page in self._pages
@@ -472,12 +508,15 @@ class Director:
         front = self._current_front(now)
         if front is not None and front.key == key and front.until is None:
             front.until = now + front.seconds
+            self._alert_was_seen(front, now)
 
     def dismiss_front(self) -> None:
         """Drop the front page."""
-        front = self._current_front(self._now())
+        now = self._now()
+        front = self._current_front(now)
         if front is not None:
             self._fronts.remove(front)
+            self._alert_was_seen(front, now)
 
     def _current_front(self, now: float) -> Front | None:
         self._fronts = [front for front in self._fronts if not front.is_over(now)]
@@ -555,6 +594,13 @@ class Director:
         ]
         times += [
             self._safely(job.title, job.next_change, now) for job in self._jobs.values()
+        ]
+        times += [
+            quiet
+            for key, quiet in self._quiet_until.items()
+            if quiet > now
+            and (sensor := self._sensors.get(key)) is not None
+            and self._wants_alert(sensor, now)
         ]
         times += [front.until for front in self._fronts]
         if showing:

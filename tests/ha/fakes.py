@@ -118,7 +118,7 @@ class FakePanel:
         self.last_id = 0
         self.since_reset = 0
         self._part: list[bytes] = []
-        self._in_flight = 0
+        self.in_flight = 0
 
     # Requests
 
@@ -126,8 +126,8 @@ class FakePanel:
         """Answer one request."""
         self.requests.append((self._now(), payload))
         self.hosts.append(host)
-        self._in_flight += 1
-        if self._in_flight > 1:
+        self.in_flight += 1
+        if self.in_flight > 1:
             self.violations.append(f"two requests at once: {payload['Command']}")
         try:
             if self.latency is not None:
@@ -136,7 +136,7 @@ class FakePanel:
                 raise PixooConnectionError("fake panel is offline")
             return self._answer(payload)
         finally:
-            self._in_flight -= 1
+            self.in_flight -= 1
 
     def _answer(self, payload: dict[str, Any]) -> dict[str, Any]:
         command = payload["Command"]

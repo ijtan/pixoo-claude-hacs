@@ -365,6 +365,8 @@ async def test_stop_waits_for_the_request_in_flight(rig):
     r.panel.latency = lambda: r.clock.sleep(1)
     await r.clock.advance(0.6)
     stopping = asyncio.ensure_future(r.worker.async_stop())
+    await settle()
+    assert not stopping.done()
     await r.clock.advance(5)
     await stopping
     count = len(r.panel.requests)

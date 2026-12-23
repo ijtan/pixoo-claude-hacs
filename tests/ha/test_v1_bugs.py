@@ -51,7 +51,8 @@ async def test_b2_reload_during_a_push_never_gives_two_writers(hass, home):
     await home.set_up(sensor("sensor.a"))
     home.panel.latency = asyncio.Event().wait
     hass.states.async_set("sensor.a", "1")
-    await home.wait(0)
+    await home.wait(6)
+    assert home.panel.in_flight == 1
     reload = asyncio.ensure_future(
         hass.config_entries.async_reload(home.entry.entry_id)
     )

@@ -1,0 +1,12 @@
+name: Idea
+description: Something the panel should show or do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to see, and what for?
+      description: >-
+        docs/ideas.md lists what was tried or left out before, and why.
+    validations:
+      required: true

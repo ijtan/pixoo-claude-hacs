@@ -1,0 +1,44 @@
+name: Something is wrong
+description: The panel shows something wrong, or nothing at all.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+      description: A photo of the panel or the picture entity helps.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: When does it happen?
+      description: For example, after a restart, or when a sensor passes its level.
+  - type: input
+    id: version
+    attributes:
+      label: Version of Pixoo Claude
+      placeholder: 2.0.0
+    validations:
+      required: true
+  - type: input
+    id: home_assistant
+    attributes:
+      label: Version of Home Assistant
+      placeholder: 2026.12.3
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: >-
+        Download them from the menu of the integration and drop the file here.
+        They do not contain your address or names of sensors, but do contain
+        entity ids. This page is public, so look at the file first.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Lines about pixoo_claude from Settings > System > Logs.
+      render: text

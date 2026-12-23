@@ -2,6 +2,23 @@
 
 What changes for you in each version. Breaking changes come first. Small fixes in between are on the [Releases](https://github.com/ijtan/pixoo-claude-hacs/releases) page.
 
+## 2.1.0
+
+Flights around you, and a page for each of your accounts.
+
+![A radar, a busy radar and an aircraft overhead](https://raw.githubusercontent.com/ijtan/pixoo-claude-hacs/main/docs/images/flights.png)
+
+### New
+
+- **Flights**: a radar of the aircraft around you, with the route of the nearest one. When one flies over your home, it takes over the panel for a moment. Choose **Add page**, then **Flights**. It needs the Flightradar24 integration with a wide area, see the [guide](https://github.com/ijtan/pixoo-claude-hacs/blob/main/docs/guide.md#flights).
+- **Several Claude or Codex accounts**: each page has the name of its account. Two accounts also fit on one page.
+- **An explanation under every field** in the forms.
+
+### Fixed
+
+- **Repairs** belong to their sensor or page, and go away when you delete it.
+- **A new entity id** for the light, image, button or connection is taken at once.
+
 ## 2.0.0
 
 > [!WARNING]

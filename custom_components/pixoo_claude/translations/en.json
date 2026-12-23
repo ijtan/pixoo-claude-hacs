@@ -341,7 +341,7 @@
         },
         "states": {
           "title": "Which states count",
-          "description": "Choose at least one state for each entity.",
+          "description": "Choose at least one state for each entity. If a device is off now, its states may be missing from the list. Type them instead, for example running.",
           "data": {
             "active_states": "The job runs while {job} is",
             "show_states": "Show the page while {condition} is"

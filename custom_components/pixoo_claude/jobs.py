@@ -35,6 +35,8 @@ from .sources import (
 
 FAILED = frozenset({"failed", "failure", "error", "fault"})
 STOPPED = frozenset({"cancelled", "canceled", "aborted", "stopped", "offline"})
+IDLE = frozenset({"ready", "idle", "standby", "off", "inactive"})
+"""What a machine says when it has nothing to do, which is no news about the job."""
 PAUSED = frozenset({"pause", "paused"})
 NEARLY_DONE = 95.0
 """Progress from which a job without a state counts as finished when it ends."""
@@ -191,13 +193,22 @@ class JobSource:
         failed = job.outcome in FAILED
         return JobPage(
             title=self.title,
-            state=self._state_text(),
+            state=self._state_text() if failed else self._done_text(),
             progress=self._progress() if failed else 100.0,
             detail=self._detail(),
             icon=self._icon,
             severity=Severity.CRITICAL if failed else Severity.OK,
             done=not failed,
         )
+
+    def _done_text(self) -> str:
+        """Return the word for a finished job, or nothing for the page's own."""
+        state = (
+            self._hass.states.get(self._state_entity) if self._state_entity else None
+        )
+        if state is None or state.state.casefold() in IDLE:
+            return ""
+        return self._state_text()
 
     def _state_text(self) -> str:
         state = (

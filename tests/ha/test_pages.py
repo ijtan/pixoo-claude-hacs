@@ -188,6 +188,23 @@ async def test_critical_takes_over_once_with_its_whole_page(hass, home):
     assert home.page.highlight, "a new alert counts again"
 
 
+@pytest.mark.parametrize("spike", [0.3, 1, 3, 4.5])
+async def test_alert_that_clears_soon_leaves_soon(hass, home, spike):
+    """A spike of one second held the page for the whole alert time."""
+    for name in "abc":
+        hass.states.async_set(f"sensor.{name}", "10")
+    await home.set_up(
+        *(sensor(f"sensor.{name}", critical=50) for name in "abc"), alert_seconds=30
+    )
+    # Not home.state(), which waits for six seconds.
+    hass.states.async_set("sensor.c", "60")
+    await home.wait(spike)
+    assert home.page.readings[0].label == "sensor.c"
+    hass.states.async_set("sensor.c", "10")
+    await home.wait(12 - spike)
+    assert home.page.readings[0].label == "sensor.a"
+
+
 def takeovers(home, since):
     """Return the alert pages shown since a moment, one for each takeover."""
     shown = [
@@ -605,6 +622,23 @@ async def test_job_from_start_to_done(hass, home):
     start = home.clock.now()
     await home.wait(30)
     assert not any(isinstance(p, JobPage) for p in home.seen_since(start))
+
+
+@pytest.mark.parametrize(
+    ("states", "word"),
+    [(["finish"], "finish"), (["ready"], ""), (["finish", "idle"], "")],
+)
+async def test_a_done_job_never_shows_an_idle_state(hass, home, states, word):
+    """A dishwasher that had finished said READY."""
+    hass.states.async_set("sensor.washer", "running")
+    await home.set_up(
+        page("Washer", "job", state_entity="sensor.washer", active_states=["running"])
+    )
+    for state in states:
+        await home.state("sensor.washer", state)
+        await home.wait(20)
+    assert home.page.done
+    assert home.page.state == word, "empty lets the page say DONE"
 
 
 @pytest.mark.parametrize(

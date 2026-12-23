@@ -612,7 +612,12 @@ class Director:
             and (sensor := self._sensors.get(key)) is not None
             and self._wants_alert(sensor, now)
         ]
-        times += [front.until for front in self._fronts]
+        for front in self._fronts:
+            times.append(front.until)
+            if front.until is not None:
+                # An alert that has cleared may leave from here on.
+                soonest = front.until - front.seconds + SHORTEST_FRONT
+                times.append(soonest if soonest > now else None)
         if showing:
             # Clocks and countdowns are drawn in whole minutes.
             wall = dt_util.utcnow()

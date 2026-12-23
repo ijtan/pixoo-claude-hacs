@@ -6,11 +6,11 @@ Your Claude and Codex usage, and any Home Assistant sensor, on a [Divoom Pixoo 6
 
 ## Install
 
-You need Home Assistant 2026.12 or newer, [HACS](https://hacs.xyz), and the panel on the same network.
+You need Home Assistant 2026.12 or newer and the panel on the same network. The [Marketplace](https://www.home-assistant.io/integrations/marketplace/) has replaced HACS in Home Assistant.
 
-1. In HACS, open the menu and choose **Custom repositories**.
-2. Add `https://github.com/ijtan/pixoo-claude-hacs` as an **Integration**.
-3. Download **Pixoo Claude** and restart Home Assistant.
+1. Go to **Settings > Marketplace** and choose **Add from link**.
+2. Enter `https://github.com/ijtan/pixoo-claude-hacs`.
+3. Install **Pixoo Claude** and restart Home Assistant.
 4. Go to **Settings > Devices & services > Add integration** and choose **Pixoo Claude**.
 5. Enter the IP address of the panel. The Divoom app shows it in the device settings.
 
@@ -111,6 +111,8 @@ alias: Show a failed print
 triggers:
   - trigger: state
     entity_id: sensor.printer_print_status
+    # Without this, an old failure shows again when the printer reconnects.
+    from: [prepare, running, pause]
     to: failed
 actions:
   # The code comes at about the same time, and may not stay long.
@@ -132,7 +134,7 @@ actions:
 
 ## Upgrade from 1.x
 
-Update in HACS and restart. Your panel, options and sensors are kept.
+Make a backup, then update in **Settings > Marketplace** and restart. Your panel, options and sensors are kept.
 
 - **No more flicker.** Version 1 uploaded small animations. The panel keeps playing an old one for a few seconds after the page changes. Version 2 sends single pictures only.
 - **Brightness** is now the light entity. The old option is no longer used.
@@ -141,7 +143,7 @@ Update in HACS and restart. Your panel, options and sensors are kept.
 - **Sensors in percentage mode** show their own unit instead of always `%`.
 - A sensor that becomes unavailable stays on its page and is marked, instead of disappearing.
 
-To go back, download 1.0.16 in HACS. It can read the new settings, but does not show pages.
+To go back, restore the backup. Version 1.0.16 can also read the new settings, but does not show pages.
 
 ## If something is wrong
 

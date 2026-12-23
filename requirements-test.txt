@@ -1,0 +1,5 @@
+# The bluetooth extra pins a library that Home Assistant's own fixtures need.
+pytest-homeassistant[bluetooth]==2026.12.3
+Pillow==13.0.0
+ruff==0.17.8
+mypy==2.4.1

@@ -1,103 +1,70 @@
-name: Auto Release on Push
+name: Release
 
+# Every push to main that changes the integration becomes a release.
+# To choose the version yourself, write it in manifest.json.
 on:
   push:
-    branches:
-      - main
-      - master
-    paths-ignore:
-      - '**/*.md'
-      - 'docs/**'
-      - '.gitignore'
-      - '.gitattributes'
-      - '.github/**'
+    branches: [main]
+    paths:
+      - "custom_components/**"
+
+concurrency: release
 
 jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   release:
+    needs: checks
     runs-on: ubuntu-latest
     permissions:
       contents: write
-
+    env:
+      MANIFEST: custom_components/pixoo_claude/manifest.json
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - name: Get latest tag
-        id: get_tag
+      - name: Choose the version
+        id: version
         run: |
-          LATEST=$(git tag --sort=-v:refname | head -n 1)
-          if [ -z "$LATEST" ]; then
-            LATEST="1.0.0"
-            echo "has_tag=false" >> $GITHUB_OUTPUT
-          else
-            echo "has_tag=true" >> $GITHUB_OUTPUT
+          last=$(git tag --sort=-v:refname | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)
+          next=$(python3 .github/next_version.py "$MANIFEST" "$last")
+          echo "last=$last" >> "$GITHUB_OUTPUT"
+          echo "next=$next" >> "$GITHUB_OUTPUT"
+
+      - name: Write the release notes
+        env:
+          LAST: ${{ steps.version.outputs.last }}
+        run: |
+          range=${LAST:+$LAST..}HEAD
+          {
+            echo "## Changes"
+            echo
+            git log --reverse --no-merges --pretty=format:'- %s%n' "$range" \
+              | grep -vE '^(- chore: bump version to .*)?$' || echo "- Maintenance release"
+          } > release_notes.md
+
+      - name: Write the version in the manifest
+        id: commit
+        env:
+          NEXT: ${{ steps.version.outputs.next }}
+        run: |
+          sed -i "s/\"version\": \".*\"/\"version\": \"$NEXT\"/" "$MANIFEST"
+          if ! git diff --quiet -- "$MANIFEST"; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git commit -m "chore: bump version to $NEXT" -- "$MANIFEST"
+            git push
           fi
-          echo "latest=$LATEST" >> $GITHUB_OUTPUT
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      - name: Build release notes
-        run: |
-          LATEST="${{ steps.get_tag.outputs.latest }}"
-
-          if [ "${{ steps.get_tag.outputs.has_tag }}" = "true" ]; then
-            RANGE="$LATEST..HEAD"
-            mapfile -t SUBJECTS < <(git log --reverse --pretty=format:'%s' "$RANGE")
-          else
-            mapfile -t SUBJECTS < <(git log --reverse --pretty=format:'%s')
-          fi
-
-          echo "## Changes" > release_notes.md
-          echo >> release_notes.md
-
-          HAS_CHANGES=false
-
-          for subject in "${SUBJECTS[@]}"; do
-            subject=$(echo "$subject" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
-
-            if [ -z "$subject" ]; then
-              continue
-            fi
-
-            if echo "$subject" | grep -Eqi '^(Merge pull request|Merge branch|chore: bump version to )'; then
-              continue
-            fi
-
-            echo "- $subject" >> release_notes.md
-            HAS_CHANGES=true
-          done
-
-          if [ "$HAS_CHANGES" = "false" ]; then
-            echo "- Maintenance release" >> release_notes.md
-          fi
-
-      - name: Bump patch version
-        id: bump
-        run: |
-          LATEST="${{ steps.get_tag.outputs.latest }}"
-          MAJOR=$(echo $LATEST | cut -d. -f1)
-          MINOR=$(echo $LATEST | cut -d. -f2)
-          PATCH=$(echo $LATEST | cut -d. -f3)
-          NEW_PATCH=$((PATCH + 1))
-          NEW_VERSION="$MAJOR.$MINOR.$NEW_PATCH"
-          echo "version=$NEW_VERSION" >> $GITHUB_OUTPUT
-
-      - name: Update manifest.json version
-        run: |
-          VERSION="${{ steps.bump.outputs.version }}"
-          sed -i "s/\"version\": \".*\"/\"version\": \"$VERSION\"/" custom_components/pixoo_claude/manifest.json
-
-      - name: Commit version bump
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add custom_components/pixoo_claude/manifest.json
-          git commit -m "chore: bump version to ${{ steps.bump.outputs.version }}" || echo "No changes to commit"
-          git push
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ steps.bump.outputs.version }}
-          name: ${{ steps.bump.outputs.version }}
+          tag_name: ${{ steps.version.outputs.next }}
+          name: ${{ steps.version.outputs.next }}
+          target_commitish: ${{ steps.commit.outputs.sha }}
           body_path: release_notes.md

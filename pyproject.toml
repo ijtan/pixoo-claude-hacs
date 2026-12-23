@@ -9,6 +9,9 @@ addopts = "-p no:respx"
 target-version = "py314"
 line-length = 88
 
+[tool.ruff.format]
+exclude = ["*.md"]
+
 [tool.ruff.lint]
 select = [
   "ASYNC", "B", "BLE", "C4", "D", "DTZ", "E", "F", "FURB", "G", "I", "LOG",

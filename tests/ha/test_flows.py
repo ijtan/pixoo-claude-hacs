@@ -67,6 +67,21 @@ async def test_same_panel_twice(hass, home):
     assert result["reason"] == "already_configured"
 
 
+@pytest.mark.parametrize(
+    ("known", "again"), [(HOST, f"{HOST}:80"), ("Pixoo.lan:80", "pixoo.LAN")]
+)
+async def test_same_panel_written_another_way(hass, home, known, again):
+    entry = MockConfigEntry(
+        domain=DOMAIN, data={"name": "x", "ip_address": known}, minor_version=2
+    )
+    entry.add_to_hass(hass)
+    flow = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    result = await hass.config_entries.flow.async_configure(
+        flow["flow_id"], {"name": "Again", "ip_address": again}
+    )
+    assert result["reason"] == "already_configured"
+
+
 async def test_change_the_address(hass, home):
     await home.set_up()
     flow = await home.entry.start_reconfigure_flow(hass)
@@ -188,6 +203,69 @@ async def test_words_get_states_instead_of_levels(hass, home):
     await hass.async_block_till_done()
 
 
+def fields(form, name):
+    """Return the names of the fields in one section."""
+    return {str(key) for key in form["data_schema"].schema[name].schema.schema}
+
+
+async def test_changing_a_sensor_that_is_away_keeps_its_alert(hass, home):
+    """The form for numbers was shown, and saving it dropped the alert states."""
+    leak = {"device_class": "moisture"}
+    hass.states.async_set("binary_sensor.leak", "unavailable", leak)
+    await home.set_up(sensor("binary_sensor.leak", key="L", alert_states=["on"]))
+    flow = await home.entry.start_subentry_reconfigure_flow(hass, "L")
+    flow = await step(hass, flow, {"entity_id": "binary_sensor.leak", "label": "Leak"})
+    assert fields(flow, "alerts") == {"alert_states", "hold_minutes"}
+    alerts = flow["data_schema"].schema["alerts"].schema.schema
+    suggested = {str(key): key.description for key in alerts}
+    assert suggested["alert_states"] == {"suggested_value": ["on"]}
+    await step(hass, flow, {"alerts": {"alert_states": ["on"]}, "look": {}})
+    assert home.entry.subentries["L"].data["alert_states"] == ["on"]
+    await hass.async_block_till_done()
+
+
+async def test_settings_without_a_field_are_kept(hass, home):
+    hass.states.async_set("sensor.a", "washing")
+    await home.set_up(sensor("sensor.a", key="A", critical=7, warn=5, unit="W"))
+    flow = await home.entry.start_subentry_reconfigure_flow(hass, "A")
+    flow = await step(hass, flow, {"entity_id": "sensor.a"})
+    assert "critical" not in fields(flow, "alerts")
+    await step(hass, flow, {"alerts": {}, "look": {}})
+    data = home.entry.subentries["A"].data
+    assert (data["warn"], data["critical"], data["unit"]) == (5, 7, "W")
+    await hass.async_block_till_done()
+
+    flow = await home.entry.start_subentry_reconfigure_flow(hass, "A")
+    flow = await step(hass, flow, {"entity_id": "sensor.b"})
+    await step(hass, flow, {"alerts": {}, "look": {}})
+    assert "critical" not in home.entry.subentries["A"].data, "another entity"
+    await hass.async_block_till_done()
+
+
+@pytest.mark.parametrize(
+    ("entity_id", "state", "attributes", "words"),
+    [
+        ("binary_sensor.leak", "unavailable", {}, True),
+        ("lock.door", None, {}, True),
+        ("sensor.washer", "unknown", {"options": ["idle", "run"]}, True),
+        ("sensor.power", "unavailable", {}, False),
+        ("sensor.power", "unavailable", {"unit_of_measurement": "W"}, False),
+        ("number.level", None, {}, False),
+        ("sensor.washer", "idle", {}, True),
+        ("sensor.count", "3", {}, False),
+    ],
+)
+async def test_form_fits_an_entity_that_is_away(
+    hass, home, entity_id, state, attributes, words
+):
+    if state:
+        hass.states.async_set(entity_id, state, attributes)
+    await home.set_up()
+    flow = await add(hass, home.entry, "monitored_sensor")
+    flow = await step(hass, flow, {"entity_id": entity_id})
+    assert ("alert_states" in fields(flow, "alerts")) is words
+
+
 # Pages
 
 
@@ -240,6 +318,37 @@ async def test_sensor_page_holds_one_to_four(hass, home):
     ):
         result = await step(hass, flow, {"title": "T", "sensors": chosen, "when": {}})
         assert result["errors"] == {"sensors": error}
+
+
+@pytest.mark.parametrize("title", ["", "   "])
+@pytest.mark.parametrize(
+    ("kind", "data"),
+    [
+        ("sensors", {"sensors": ["A"]}),
+        (
+            "usage",
+            {
+                "meter_1": {"entity_id": "sensor.a", "label": "Data"},
+                **{f"meter_{n}": {} for n in range(2, 5)},
+            },
+        ),
+        ("job", {"progress_entity": "sensor.a", "extra": {}}),
+    ],
+)
+async def test_page_needs_a_title(hass, home, kind, data, title):
+    await home.set_up(sensor("sensor.a", key="A"))
+    flow = await add(hass, home.entry, "page")
+    flow = await step(hass, flow, {"next_step_id": kind})
+    data = {**data, "when": {}}
+    flow = await step(hass, flow, {**data, "title": title})
+    assert flow["errors"] == {"title": "title_needed"}
+    if kind == "usage":
+        meter = flow["data_schema"].schema["meter_1"].schema.schema
+        suggested = {str(key): key.description for key in meter}
+        assert suggested["label"] == {"suggested_value": "Data"}
+    result = await step(hass, flow, {**data, "title": "Page"})
+    assert (result["type"], result["title"]) == (FlowResultType.CREATE_ENTRY, "Page")
+    await hass.async_block_till_done()
 
 
 async def test_usage_page_flow_and_change(hass, home):

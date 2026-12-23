@@ -79,6 +79,23 @@ def to_number(text: object) -> float | None:
     return number if math.isfinite(number) else None
 
 
+def current_unit(hass: HomeAssistant, entity_id: str) -> str | None:
+    """Return the unit of an entity, "" for none, or None when it is not known.
+
+    The registry knows it while the entity is away. A unit chosen by the user goes
+    first there, because the rest is only updated when Home Assistant starts.
+    """
+    state = hass.states.get(entity_id)
+    if state is not None:
+        unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
+        if unit is not None or usable(state) is not None:
+            return str(unit or "")
+    if (entry := er.async_get(hass).async_get(entity_id)) is None:
+        return None
+    options = entry.options.get("sensor") or {}
+    return options.get(ATTR_UNIT_OF_MEASUREMENT) or entry.unit_of_measurement or None
+
+
 def number_of(hass: HomeAssistant, entity_id: str | None) -> float | None:
     """Return the current number of an entity, or None."""
     state = usable(hass.states.get(entity_id)) if entity_id else None

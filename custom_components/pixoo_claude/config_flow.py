@@ -16,8 +16,8 @@ from homeassistant.config_entries import (
     OptionsFlow,
     SubentryFlowResult,
 )
-from homeassistant.core import HomeAssistant, callback
-from homeassistant.data_entry_flow import section
+from homeassistant.core import HomeAssistant, callback, split_entity_id
+from homeassistant.data_entry_flow import AbortFlow, section
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     BooleanSelector,
@@ -106,10 +106,11 @@ from .const import (
 )
 from .pixelkit import ACCENT_NAMES, ICON_NAMES, THEME_NAMES
 from .pixelkit.model import Layout, WidgetKind
-from .sources import to_number
+from .sources import current_unit, to_number, usable
 
 DEFAULT_NAME = "Pixoo"
 JOB_SENSORS = 2
+NUMBER_DOMAINS = frozenset({"counter", "input_number", "number", "sensor"})
 
 SECTION_ALERTS = "alerts"
 SECTION_LOOK = "look"
@@ -159,8 +160,10 @@ def _flat(user_input: Mapping[str, Any]) -> dict[str, Any]:
     for key, value in user_input.items():
         if isinstance(value, Mapping):
             result.update(_flat(value))
-        elif value not in ("", None):
-            result[key] = value.strip() if isinstance(value, str) else value
+            continue
+        text = value.strip() if isinstance(value, str) else value
+        if text not in ("", None):
+            result[key] = text
     return result
 
 
@@ -176,9 +179,22 @@ def _in_sections(schema: vol.Schema, values: Mapping[str, Any]) -> dict[str, Any
     return result
 
 
+def _fields(schema: vol.Schema) -> set[str]:
+    """Return the names of all fields of a form, also those in sections."""
+    found: set[str] = set()
+    for marker, field in schema.schema.items():
+        found |= _fields(field.schema) if isinstance(field, section) else {str(marker)}
+    return found
+
+
 def _entity_name(hass: HomeAssistant, entity_id: str) -> str:
     state = hass.states.get(entity_id)
     return state.name if state else entity_id
+
+
+def _clean_host(host: str) -> str:
+    """Return an address in the one way it is stored."""
+    return host.strip().lower().removesuffix(":80")
 
 
 async def _cannot_reach(hass: HomeAssistant, host: str) -> str | None:
@@ -201,15 +217,20 @@ class PixooClaudeConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
     MINOR_VERSION = 2
 
+    def _abort_if_known(self, host: str) -> None:
+        for entry in self._async_current_entries():
+            if _clean_host(entry.data[CONF_IP_ADDRESS]) == host:
+                raise AbortFlow("already_configured")
+
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Ask for a name and an address."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            host = user_input[CONF_IP_ADDRESS].strip()
+            host = _clean_host(user_input[CONF_IP_ADDRESS])
             name = user_input[CONF_NAME].strip() or DEFAULT_NAME
-            self._async_abort_entries_match({CONF_IP_ADDRESS: host})
+            self._abort_if_known(host)
             if error := await _cannot_reach(self.hass, host):
                 errors["base"] = error
             else:
@@ -235,9 +256,9 @@ class PixooClaudeConfigFlow(ConfigFlow, domain=DOMAIN):
         entry = self._get_reconfigure_entry()
         errors: dict[str, str] = {}
         if user_input is not None:
-            host = user_input[CONF_IP_ADDRESS].strip()
-            if host != entry.data[CONF_IP_ADDRESS]:
-                self._async_abort_entries_match({CONF_IP_ADDRESS: host})
+            host = _clean_host(user_input[CONF_IP_ADDRESS])
+            if host != _clean_host(entry.data[CONF_IP_ADDRESS]):
+                self._abort_if_known(host)
             if error := await _cannot_reach(self.hass, host):
                 errors["base"] = error
             else:
@@ -377,16 +398,30 @@ class SensorFlow(ConfigSubentryFlow):
             last_step=False,
         )
 
+    def _speaks_words(self) -> bool:
+        """Return True for an entity whose states are words, not numbers.
+
+        An entity that is away does not show which. Then what is stored counts,
+        and after that the kind of entity.
+        """
+        entity_id = self._data[CONF_ENTITY_ID]
+        if current_unit(self.hass, entity_id):
+            return False
+        state = self.hass.states.get(entity_id)
+        if state is not None and usable(state) is not None:
+            return to_number(state.state) is None
+        if self._data.get(CONF_ALERT_STATES) or (
+            state and "options" in state.attributes
+        ):
+            return True
+        if any(self._data.get(key) is not None for key in (CONF_WARN, CONF_CRITICAL)):
+            return False
+        return split_entity_id(entity_id)[0] not in NUMBER_DOMAINS
+
     def _details_schema(self) -> vol.Schema:
         entity_id = self._data[CONF_ENTITY_ID]
-        state = self.hass.states.get(entity_id)
-        unit = state.attributes.get("unit_of_measurement") if state else None
-        in_words = (
-            state is not None
-            and unit is None
-            and to_number(state.state) is None
-            and state.state not in ("unknown", "unavailable")
-        )
+        unit = current_unit(self.hass, entity_id) or None
+        in_words = self._speaks_words()
         alerts: dict[vol.Marker, Any]
         if in_words:
             alerts = {
@@ -448,7 +483,7 @@ class SensorFlow(ConfigSubentryFlow):
             if error := _sensor_error(shown):
                 errors["base"] = error
             else:
-                return self._save(shown)
+                return self._save(self._hidden(schema) | shown)
         return self.async_show_form(
             step_id="details",
             data_schema=self.add_suggested_values_to_schema(
@@ -461,14 +496,23 @@ class SensorFlow(ConfigSubentryFlow):
             },
         )
 
+    def _hidden(self, schema: vol.Schema) -> dict[str, Any]:
+        """Return the stored settings this form has no field for."""
+        if self.source != SOURCE_RECONFIGURE:
+            return {}
+        stored = self._get_reconfigure_subentry().data
+        if stored.get(CONF_ENTITY_ID) != self._data[CONF_ENTITY_ID]:
+            return {}
+        return {key: stored[key] for key in stored.keys() - _fields(schema)}
+
     def _save(self, details: Mapping[str, Any]) -> SubentryFlowResult:
         entity_id = self._data[CONF_ENTITY_ID]
         label = self._data.get(CONF_LABEL, "")
         high = details.get(CONF_DIRECTION, HIGH_IS_BAD) == HIGH_IS_BAD
         data = {
+            **details,
             CONF_ENTITY_ID: entity_id,
             CONF_LABEL: label,
-            **details,
             # Version 1 reads these two, so a downgrade still shows the sensor.
             CONF_VALUE_TYPE: VALUE_TYPE_RAW,
             CONF_THRESHOLD: details.get(CONF_CRITICAL, 0) if high else 0,
@@ -580,7 +624,9 @@ class PageFlow(ConfigSubentryFlow):
         if user_input is not None:
             shown = _flat(user_input)
             chosen = shown.get(CONF_SENSORS) or []
-            if not chosen:
+            if CONF_TITLE not in shown:
+                errors[CONF_TITLE] = "title_needed"
+            elif not chosen:
                 errors[CONF_SENSORS] = "pick_sensor"
             elif len(chosen) > MAX_PER_PAGE:
                 errors[CONF_SENSORS] = "too_many_sensors"
@@ -628,7 +674,11 @@ class PageFlow(ConfigSubentryFlow):
                 for meter in meters
                 if CONF_ENTITY_ID in meter
             ]
-            return await self._continue(KIND_USAGE, data)
+            if CONF_TITLE in data:
+                return await self._continue(KIND_USAGE, data)
+            return self._page_form(
+                KIND_USAGE, schema, user_input, {CONF_TITLE: "title_needed"}
+            )
         shown = _in_sections(schema, self._data)
         for name in SECTION_METERS:
             shown[name] = {}
@@ -675,7 +725,9 @@ class PageFlow(ConfigSubentryFlow):
                 CONF_REMAINING_ENTITY,
                 CONF_FINISH_ENTITY,
             )
-            if not any(key in shown for key in needed):
+            if CONF_TITLE not in shown:
+                errors[CONF_TITLE] = "title_needed"
+            elif not any(key in shown for key in needed):
                 errors["base"] = "job_needs_entity"
             elif len(shown.get(CONF_SENSORS) or ()) > JOB_SENSORS:
                 errors["base"] = "too_many_job_sensors"

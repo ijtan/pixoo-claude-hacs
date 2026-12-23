@@ -348,6 +348,7 @@
         }
       },
       "error": {
+        "title_needed": "Give the page a title.",
         "pick_sensor": "Pick at least one sensor.",
         "too_many_sensors": "A page holds up to four sensors.",
         "too_many_job_sensors": "A job page holds up to two sensors.",

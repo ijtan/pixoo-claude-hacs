@@ -61,7 +61,7 @@ class JobSource:
     ) -> None:
         """Pick up where a previous load left off."""
         self._hass = hass
-        self._title = title
+        self.title = title
         self._icon = str(data.get(CONF_ICON) or "none")
         self._state_entity: str | None = data.get(CONF_STATE_ENTITY) or None
         self._active = frozenset(
@@ -152,7 +152,7 @@ class JobSource:
         if job.running:
             target = self._target()
             return JobPage(
-                title=self._title,
+                title=self.title,
                 state=self._state_text(),
                 progress=self._progress(),
                 remaining_s=None if target is None else seconds_until(target),
@@ -169,7 +169,7 @@ class JobSource:
             return None
         failed = job.outcome in FAILED
         return JobPage(
-            title=self._title,
+            title=self.title,
             state=self._state_text(),
             progress=self._progress() if failed else 100.0,
             detail=self._detail(),

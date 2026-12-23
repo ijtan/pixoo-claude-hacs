@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
+import logging
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -47,6 +48,7 @@ from .pixelkit.model import (
     Layout,
     MessagePage,
     Page,
+    Reading,
     SensorPage,
     Severity,
     Style,
@@ -63,6 +65,8 @@ from .usage import (
     find_accounts,
     has_data,
 )
+
+_LOGGER = logging.getLogger(__name__)
 
 SHORTEST_FRONT = 5.0
 """An alert that ends at once still stays this long, so pages do not flip."""
@@ -138,6 +142,7 @@ class Director:
         self._announced: set[str] = memory.keep("announced", None, set)
         self._fronts: list[Front] = []
         self._events = 0
+        self._broken: set[str] = set()
 
         self._sensors = {
             subentry.subentry_id: SensorSource(
@@ -271,18 +276,37 @@ class Director:
             )
             page.name = f"Sensors {number}"
 
-    def _readings(self, sensors: Iterable[SensorSource], now: float) -> tuple[Any, ...]:
+    def _readings(
+        self, sensors: Iterable[SensorSource], now: float
+    ) -> tuple[Reading, ...]:
         return tuple(
-            sensor.reading(
-                now,
-                self._history.get(
-                    sensor.config.entity_id, sensor.config.history_hours, now
-                )
-                if sensor.wants_history
-                else (),
-            )
+            self._safely(sensor.config.label, self._reading, sensor, now)
+            or Reading(sensor.config.key, sensor.config.label, available=False)
             for sensor in sensors
         )
+
+    def _reading(self, sensor: SensorSource, now: float) -> Reading:
+        history: tuple[float | None, ...] = ()
+        if sensor.wants_history:
+            history = self._history.get(
+                sensor.config.entity_id, sensor.config.history_hours, now
+            )
+        return sensor.reading(now, history)
+
+    def _safely[**P, T](
+        self, name: str, work: Callable[P, T], *args: P.args, **kwargs: P.kwargs
+    ) -> T | None:
+        """Do some work for one sensor or page. A fault there stays there.
+
+        It is logged once, because the same work is done again every few seconds.
+        """
+        try:
+            return work(*args, **kwargs)
+        except Exception:
+            if name not in self._broken:
+                self._broken.add(name)
+                _LOGGER.exception("%s cannot be shown and is skipped", name)
+            return None
 
     # Following the states
 
@@ -290,12 +314,15 @@ class Director:
         """Take note of all current states: alerts, milestones, finished jobs."""
         now = self._now()
         for sensor in self._sensors.values():
-            sensor.observe(now)
+            self._safely(sensor.config.label, sensor.observe, now)
             self._check_alert(sensor, now)
         for job in self._jobs.values():
-            job.observe(now)
+            self._safely(job.title, job.observe, now)
         for key, usage in self._usage.items():
-            if usage.observe() and self.options[CONF_HIGHLIGHTS]:
+            if (
+                self._safely(usage.config.title, usage.observe)
+                and self.options[CONF_HIGHLIGHTS]
+            ):
                 self._highlight(key, now)
 
     def _check_alert(self, sensor: SensorSource, now: float) -> None:
@@ -367,7 +394,7 @@ class Director:
         now = self._now()
         result = []
         for page in self._pages:
-            content = page.build(now)
+            content = self._safely(page.name, page.build, now)
             result.append(
                 {
                     "key": page.key,
@@ -403,7 +430,7 @@ class Director:
             for page in self._pages
             if wanted in (page.name.casefold(), page.key.casefold())
         )
-        if page.build(self._now()) is None:
+        if self._safely(page.name, page.build, self._now()) is None:
             return False
         self._fronts = [f for f in self._fronts if f.reason is not Reason.REQUEST]
         self._add_front(Reason.REQUEST, page.key, seconds or page.dwell, page.build)
@@ -425,7 +452,8 @@ class Director:
         built = [
             (page, content)
             for page in self._pages
-            if self._condition_met(page) and (content := page.build(now)) is not None
+            if self._condition_met(page)
+            and (content := self._safely(page.name, page.build, now)) is not None
         ]
         worth = [
             (page, content) for page, content in built if self._is_worth(page, content)
@@ -463,7 +491,7 @@ class Director:
 
     def _front_slot(self, now: float, slots: tuple[Slot, ...]) -> Slot | None:
         while (front := self._current_front(now)) is not None:
-            content = front.build(now)
+            content = self._safely(front.key, front.build, now)
             if content is None:
                 self._fronts.remove(front)
                 continue
@@ -525,7 +553,9 @@ class Director:
         times: list[float | None] = [
             sensor.judge.next_change(now) for sensor in self._sensors.values()
         ]
-        times += [job.next_change(now) for job in self._jobs.values()]
+        times += [
+            self._safely(job.title, job.next_change, now) for job in self._jobs.values()
+        ]
         times += [front.until for front in self._fronts]
         if showing:
             # Clocks and countdowns are drawn in whole minutes.

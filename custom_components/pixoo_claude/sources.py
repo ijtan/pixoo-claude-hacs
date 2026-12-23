@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import MAXYEAR, MINYEAR, datetime, timedelta
 import math
 from typing import Any, Self
 
@@ -74,7 +74,7 @@ def to_number(text: object) -> float | None:
     """Return a finite number, or None."""
     try:
         number = float(text)  # type: ignore[arg-type]
-    except TypeError, ValueError:
+    except TypeError, ValueError, OverflowError:
         return None
     return number if math.isfinite(number) else None
 
@@ -101,7 +101,21 @@ def seconds_until(target: datetime) -> float:
 
 
 def end_time(state: State | None) -> datetime | None:
-    """Return when something ends, from a timestamp, a duration or a timer."""
+    """Return when something ends, from a timestamp, a duration or a timer.
+
+    Some sources use the first or last day of the calendar for "never". There is
+    nothing to count down to, and no room to calculate with it.
+    """
+    try:
+        moment = _end_time(state)
+    except OverflowError:
+        return None
+    if moment is None or not MINYEAR < moment.year < MAXYEAR:
+        return None
+    return moment
+
+
+def _end_time(state: State | None) -> datetime | None:
     if (state := usable(state)) is None:
         return None
     domain = split_entity_id(state.entity_id)[0]
@@ -120,10 +134,7 @@ def end_time(state: State | None) -> datetime | None:
     )
     if per_unit is None:
         return None
-    try:
-        return state.last_reported + timedelta(seconds=number * per_unit)
-    except OverflowError:
-        return None
+    return state.last_reported + timedelta(seconds=number * per_unit)
 
 
 def _parse_moment(text: object) -> datetime | None:

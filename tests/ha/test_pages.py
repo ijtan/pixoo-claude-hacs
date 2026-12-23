@@ -5,14 +5,18 @@ from datetime import timedelta
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components.pixoo_claude.drawing import draw
+from custom_components.pixoo_claude.jobs import JobSource
 from custom_components.pixoo_claude.pixelkit.model import (
     JobPage,
     Layout,
     SensorPage,
     Severity,
+    Style,
     UsagePage,
     WidgetKind,
 )
+from custom_components.pixoo_claude.sources import SensorSource
 from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -541,3 +545,102 @@ async def test_old_and_broken_settings_still_load(hass, home):
     )
     assert isinstance(home.page, SensorPage)
     assert home.page.readings[0].widget is WidgetKind.AUTO
+
+
+# Values nobody expects
+
+STRANGE = [
+    ("9999-12-31T23:59:59+00:00", {"device_class": "timestamp"}),
+    ("9998-12-31T23:59:59+00:00", {"device_class": "timestamp"}),
+    ("0001-01-01T00:00:00+00:00", {"device_class": "timestamp"}),
+    ("0001-01-01 00:00:00", {"device_class": "timestamp"}),
+    ("2026-13-45T99:00:00", {"device_class": "timestamp"}),
+    ("1e308", {"unit_of_measurement": "h"}),
+    ("-1e308", {"unit_of_measurement": "d"}),
+    ("9e9", {"unit_of_measurement": "h"}),
+    ("7" * 255, {"unit_of_measurement": "s"}),
+    ("5", {"unit_of_measurement": 7, "device_class": ["x"]}),
+]
+
+
+@pytest.mark.parametrize("zone", ["Pacific/Kiritimati", "Pacific/Pago_Pago"])
+@pytest.mark.parametrize(("state", "attributes"), STRANGE)
+async def test_strange_value_leaves_the_other_pages_alone(
+    hass, home, caplog, state, attributes, zone
+):
+    """A sensor that says "never" as the year 9999 blanked the panel."""
+    await hass.config.async_set_time_zone(zone)
+    hass.states.async_set("sensor.ok", "10")
+    hass.states.async_set("sensor.odd", state, attributes)
+    hass.states.async_set("sensor.used", "50")
+    await home.set_up(
+        sensor("sensor.ok"),
+        sensor("sensor.odd", widget="countdown", critical=5),
+        page(
+            "Usage",
+            "usage",
+            meters=[
+                {"entity_id": "sensor.used", "label": "x", "reset_entity": "sensor.odd"}
+            ],
+        ),
+        page("End", "job", finish_entity="sensor.odd"),
+        page(
+            "Left",
+            "job",
+            state_entity="sensor.used",
+            active_states=["50"],
+            remaining_entity="sensor.odd",
+        ),
+        bars_per_page=1,
+    )
+    await home.wait(100)  # the first minute may be a takeover
+    labels = {
+        r.label
+        for p in home.seen_since(0)
+        if isinstance(p, SensorPage)
+        for r in p.readings
+    }
+    assert labels == {"sensor.ok", "sensor.odd"}
+    assert {type(p) for p in home.seen_since(0)} >= {SensorPage, UsagePage, JobPage}
+    assert "Traceback" not in caplog.text
+    for shown in home.seen_since(0):
+        draw(shown, Style())
+
+
+async def test_one_broken_page_is_skipped_and_logged_once(
+    hass, home, caplog, monkeypatch
+):
+    def broken(self, now, readings):
+        raise RuntimeError("no page today")
+
+    monkeypatch.setattr(JobSource, "page", broken)
+    hass.states.async_set("sensor.ok", "10")
+    hass.states.async_set("sensor.printer", "running")
+    await home.set_up(
+        sensor("sensor.ok"),
+        page("Print", "job", state_entity="sensor.printer", active_states=["running"]),
+    )
+    await home.state("sensor.ok", 11)
+    await home.wait(120)
+    assert home.page.readings[0].value == 11
+    assert caplog.text.count("Traceback") == 1
+    assert "Print cannot be shown" in caplog.text
+
+
+async def test_one_broken_sensor_leaves_its_neighbour_alone(
+    hass, home, caplog, monkeypatch
+):
+    good = SensorSource.observe
+
+    def observe(self, now):
+        if self.config.entity_id == "sensor.bad":
+            raise RuntimeError("no value today")
+        good(self, now)
+
+    monkeypatch.setattr(SensorSource, "observe", observe)
+    hass.states.async_set("sensor.ok", "10")
+    await home.set_up(sensor("sensor.ok", critical=20), sensor("sensor.bad"))
+    await home.state("sensor.ok", 30)
+    assert home.page.readings[0].severity is Severity.CRITICAL
+    await home.wait(120)
+    assert caplog.text.count("Traceback") == 1

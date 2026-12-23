@@ -101,12 +101,17 @@ CONF_FINISH_ENTITY: Final = "finish_entity"
 CONF_DETAIL_ENTITY: Final = "detail_entity"
 CONF_DONE_MINUTES: Final = "done_minutes"
 
+CONF_RADAR_KM: Final = "radar_km"
+CONF_OVERHEAD_KM: Final = "overhead_km"
+
 KIND_SENSORS: Final = "sensors"
 KIND_USAGE: Final = "usage"
 KIND_JOB: Final = "job"
+KIND_FLIGHTS: Final = "flights"
 
 MAX_PER_PAGE: Final = 4
 DEFAULT_DONE_MINUTES: Final = 10
+DEFAULT_OVERHEAD_KM: Final = 2.0
 
 # Usage pages
 MILESTONES: Final = (50, 75, 90, 100)

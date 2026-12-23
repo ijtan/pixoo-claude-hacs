@@ -37,12 +37,14 @@ from .const import (
     CONF_SHOW_STATES,
     CONF_THEME,
     DEFAULT_OPTIONS,
+    KIND_FLIGHTS,
     KIND_JOB,
     KIND_USAGE,
     MAX_PER_PAGE,
     SUBENTRY_PAGE,
     SUBENTRY_SENSOR,
 )
+from .flights import FlightSource
 from .history import HistoryCache
 from .jobs import JobSource
 from .models import PixooConfigEntry, Scene, Slot
@@ -50,7 +52,9 @@ from .pixelkit.model import (
     JobPage,
     Layout,
     MessagePage,
+    OverheadPage,
     Page,
+    RadarPage,
     Reading,
     SensorPage,
     Severity,
@@ -94,9 +98,14 @@ class Reason(StrEnum):
     """Why something is shown before the rotation."""
 
     HIGHLIGHT = "highlight"
+    OVERHEAD = "overhead"
     REQUEST = "request"
     MESSAGE = "message"
     ALERT = "alert"
+
+
+RANK = {Reason.HIGHLIGHT: 0, Reason.OVERHEAD: 1}
+"""These never cover what somebody asked for or what is wrong. The rest is equal."""
 
 
 @dataclass(slots=True)
@@ -112,6 +121,10 @@ class Front:
     sensors: tuple[SensorSource, ...] = ()
     """The critical sensors an alert is about."""
     until: float | None = None
+    expires: float | None = None
+    """When it is too late to show it, for what happens at one moment only."""
+    shown: Callable[[float], None] | None = None
+    """Called when it is on the panel, or was sent away before that."""
 
     def is_over(self, now: float) -> bool:
         """Return True when it had its time or is not needed any more."""
@@ -119,6 +132,8 @@ class Front:
         if self.until is None:
             if self.sensors:
                 return True not in critical
+            if self.expires is not None:
+                return now >= self.expires
             return now >= self.created + UNSEEN_LIMIT
         seen_enough = now >= self.until - self.seconds + SHORTEST_FRONT
         cleared = bool(critical) and all(state is False for state in critical)
@@ -159,6 +174,7 @@ class Director:
         self.accounts: tuple[AccountConfig, ...] = automatic_accounts(hass, options)
         self._usage: dict[str, UsageSource] = {}
         self._jobs: dict[str, JobSource] = {}
+        self._flights: dict[str, FlightSource] = {}
         self._pages: list[PageSource] = []
 
         for account in self.accounts:
@@ -184,6 +200,11 @@ class Director:
                 entity_id
                 for job in self._jobs.values()
                 for entity_id in job.entity_ids()
+            }
+            | {
+                source.entity_id
+                for source in self._flights.values()
+                if source.entity_id
             }
             | {page.show_entity for page in self._pages if page.show_entity}
         )
@@ -235,6 +256,11 @@ class Director:
                 lambda now: job.page(now, self._readings(sensors, now)),
                 sensors=sensors,
             )
+            self._pages.append(page)
+        elif kind == KIND_FLIGHTS:
+            source = FlightSource(self._hass, key, title, data, memory)
+            self._flights[key] = source
+            page = PageSource(key, title, dwell, source.radar)
             self._pages.append(page)
         else:
             if not sensors:
@@ -324,6 +350,8 @@ class Director:
                 self._announced.discard(sensor.config.key)
         for job in self._jobs.values():
             self._safely(job.title, job.observe, now)
+        for source in self._flights.values():
+            self._safely(source.title, source.observe, now)
         for key, usage in self._usage.items():
             if (
                 self._safely(usage.config.title, usage.observe)
@@ -374,6 +402,32 @@ class Director:
                     tuple(due),
                 )
 
+    def _bring_aircraft_forward(self, now: float) -> None:
+        """Show an aircraft while it is overhead, if nothing better is in front.
+
+        Like alerts, this looks at the present only and nothing waits its turn:
+        an aircraft that passed unseen is gone.
+        """
+        for page in self._pages:
+            source = self._flights.get(page.key)
+            if source is None or not self._condition_met(page):
+                continue
+            front = self._current_front(now)
+            if front is not None and front.reason is not Reason.HIGHLIGHT:
+                return
+            if (found := self._safely(source.title, source.overhead, now)) is None:
+                continue
+            aircraft, until, content = found
+            self._add_front(
+                Reason.OVERHEAD,
+                # Not the page's own key: the rotation goes on where it was.
+                f"overhead:{page.key}",
+                until - now,
+                partial(_overhead_page, source, aircraft, content),
+                expires=until,
+                shown=partial(source.was_shown, aircraft),
+            )
+
     def _alert_page(
         self, page: PageSource, sensors: tuple[SensorSource, ...], now: float
     ) -> Page:
@@ -384,8 +438,10 @@ class Director:
             return shown
         return SensorPage("", self._readings(sensors, now), highlight=True)
 
-    def _alert_was_seen(self, front: Front, now: float) -> None:
-        """Do not repeat an alert, and leave a sensor that flaps some rest."""
+    def _was_seen(self, front: Front, now: float) -> None:
+        """Do not repeat it, and leave a sensor that flaps some rest."""
+        if front.shown is not None:
+            front.shown(now)
         rest = 60 * float(self.options[CONF_ALERT_COOLDOWN])
         for sensor in front.sensors:
             self._announced.add(sensor.config.key)
@@ -411,6 +467,9 @@ class Director:
         seconds: float,
         build: Callable[[float], Page | None],
         sensors: tuple[SensorSource, ...] = (),
+        *,
+        expires: float | None = None,
+        shown: Callable[[float], None] | None = None,
     ) -> None:
         self._events += 1
         self._fronts.append(
@@ -422,6 +481,8 @@ class Director:
                 created=self._now(),
                 build=build,
                 sensors=sensors,
+                expires=expires,
+                shown=shown,
             )
         )
 
@@ -494,6 +555,7 @@ class Director:
         """Return what is worth showing."""
         self.observe()
         self._bring_alerts_forward(now)
+        self._bring_aircraft_forward(now)
         built = [
             (page, content)
             for page in self._pages
@@ -517,7 +579,7 @@ class Director:
         front = self._current_front(now)
         if front is not None and front.key == key and front.until is None:
             front.until = now + front.seconds
-            self._alert_was_seen(front, now)
+            self._was_seen(front, now)
 
     def dismiss_front(self) -> None:
         """Drop the front page."""
@@ -525,15 +587,15 @@ class Director:
         front = self._current_front(now)
         if front is not None:
             self._fronts.remove(front)
-            self._alert_was_seen(front, now)
+            self._was_seen(front, now)
 
     def _current_front(self, now: float) -> Front | None:
         self._fronts = [front for front in self._fronts if not front.is_over(now)]
         # The newest goes first, and what it covered comes back if it has time
-        # left. A highlight never covers anything that was asked for.
+        # left. A highlight or an aircraft never covers what was asked for.
         return max(
             reversed(self._fronts),
-            key=lambda front: front.reason is not Reason.HIGHLIGHT,
+            key=lambda front: RANK.get(front.reason, len(RANK)),
             default=None,
         )
 
@@ -595,6 +657,8 @@ class Director:
             return has_data(content.meters)
         if isinstance(content, SensorPage):
             return any(reading.available for reading in content.readings)
+        if isinstance(content, RadarPage):
+            return bool(content.flights)
         return True
 
     def _next_change(self, now: float, showing: bool) -> float | None:
@@ -604,6 +668,10 @@ class Director:
         ]
         times += [
             self._safely(job.title, job.next_change, now) for job in self._jobs.values()
+        ]
+        times += [
+            self._safely(source.title, source.next_change, now)
+            for source in self._flights.values()
         ]
         times += [
             quiet
@@ -647,4 +715,12 @@ def _worst(content: Page) -> Severity:
             (content.severity, *(item.severity for item in content.readings)),
             default=Severity.OK,
         )
+    if isinstance(content, RadarPage | OverheadPage):
+        return Severity.OK
     return content.severity
+
+
+def _overhead_page(
+    source: FlightSource, aircraft: str, before: OverheadPage, _now: float
+) -> OverheadPage:
+    return source.overhead_page(aircraft, before)

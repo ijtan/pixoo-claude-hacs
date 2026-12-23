@@ -188,12 +188,14 @@
           "menu_options": {
             "sensors": "Sensors",
             "usage": "Usage limits",
-            "job": "Something that finishes"
+            "job": "Something that finishes",
+            "flights": "Flights"
           },
           "menu_option_descriptions": {
             "sensors": "One to four of your sensors together",
             "usage": "Percentages that reset, such as a data plan",
-            "job": "A print, a wash or a dishwasher run"
+            "job": "A print, a wash or a dishwasher run",
+            "flights": "Aircraft around you, and the one overhead"
           }
         },
         "sensors": {
@@ -339,6 +341,35 @@
             }
           }
         },
+        "flights": {
+          "title": "Flights page",
+          "description": "Shows a radar while aircraft are near. When one flies over, it takes over the panel for a moment.",
+          "data": {
+            "title": "Title",
+            "entity_id": "Flightradar24 sensor",
+            "radar_range": "Radar range",
+            "overhead_distance": "Overhead means within"
+          },
+          "data_description": {
+            "title": "For the Show page action. It is not drawn.",
+            "entity_id": "Current in area, from the Flightradar24 integration. Pick the one with the widest area. A small area sees an aircraft too late.",
+            "radar_range": "From your home to the edge of the radar. Leave empty to use the whole area of the sensor.",
+            "overhead_distance": "An aircraft that passes this close, measured along the ground, is shown once while it is there. Enter 0 to never show it."
+          },
+          "sections": {
+            "when": {
+              "name": "When and how long",
+              "data": {
+                "dwell": "Seconds on screen",
+                "show_entity": "Only show when this entity"
+              },
+              "data_description": {
+                "dwell": "For the radar. Leave empty to use the time set for all pages.",
+                "show_entity": "The radar and aircraft overhead are hidden unless this entity is in a state you choose in the next step. Leave empty to always show them."
+              }
+            }
+          }
+        },
         "states": {
           "title": "Which states count",
           "description": "Choose at least one state for each entity. If a device is off now, its states may be missing from the list. Type them instead, for example running.",
@@ -357,7 +388,8 @@
         "pick_state": "Pick at least one state."
       },
       "abort": {
-        "no_sensors": "Add a sensor first, then put it on a page."
+        "no_sensors": "Add a sensor first, then put it on a page.",
+        "no_flight_sensors": "No Flightradar24 sensor was found. Install the Flightradar24 integration and add it with a wide area around your home, for example a radius of 50000 meters. Then add this page again."
       }
     }
   },

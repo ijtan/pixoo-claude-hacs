@@ -16,6 +16,7 @@ from homeassistant.config_entries import (
     OptionsFlow,
     SubentryFlowResult,
 )
+from homeassistant.const import UnitOfLength
 from homeassistant.core import HomeAssistant, callback, split_entity_id
 from homeassistant.data_entry_flow import AbortFlow, section
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -33,6 +34,7 @@ from homeassistant.helpers.selector import (
     StateSelectorConfig,
     TextSelector,
 )
+from homeassistant.util.unit_conversion import DistanceConverter
 
 from .client import PixooClient, PixooError
 from .const import (
@@ -72,10 +74,12 @@ from .const import (
     CONF_METERS,
     CONF_MIN,
     CONF_NAME,
+    CONF_OVERHEAD_KM,
     CONF_PAGE_DOTS,
     CONF_PAGE_SECONDS,
     CONF_PRECISION,
     CONF_PROGRESS_ENTITY,
+    CONF_RADAR_KM,
     CONF_REMAINING_ENTITY,
     CONF_RESET_ENTITY,
     CONF_SENSORS,
@@ -94,8 +98,10 @@ from .const import (
     DEFAULT_DONE_MINUTES,
     DEFAULT_HISTORY_HOURS,
     DEFAULT_OPTIONS,
+    DEFAULT_OVERHEAD_KM,
     DOMAIN,
     HIGH_IS_BAD,
+    KIND_FLIGHTS,
     KIND_JOB,
     KIND_SENSORS,
     KIND_USAGE,
@@ -106,6 +112,7 @@ from .const import (
     VALUE_TYPE_PERCENTAGE,
     VALUE_TYPE_RAW,
 )
+from .flights import find_sensors
 from .pixelkit import ACCENT_NAMES, ICON_NAMES, THEME_NAMES
 from .pixelkit.model import Layout, WidgetKind
 from .sources import current_unit, to_number, usable
@@ -581,6 +588,16 @@ WHEN_SECTION = {
 }
 
 
+FIELD_RADAR = "radar_range"
+FIELD_OVERHEAD = "overhead_distance"
+FLIGHT_DISTANCES = {FIELD_RADAR: CONF_RADAR_KM, FIELD_OVERHEAD: CONF_OVERHEAD_KM}
+"""Fields in the user's unit, and where they are kept in kilometres."""
+
+
+def _from_km(kilometres: float, unit: str) -> float:
+    return DistanceConverter.convert(kilometres, UnitOfLength.KILOMETERS, unit)
+
+
 class PageFlow(ConfigSubentryFlow):
     """Add or change one page."""
 
@@ -593,7 +610,8 @@ class PageFlow(ConfigSubentryFlow):
     ) -> SubentryFlowResult:
         """Ask for the kind of page."""
         return self.async_show_menu(
-            step_id="user", menu_options=[KIND_SENSORS, KIND_USAGE, KIND_JOB]
+            step_id="user",
+            menu_options=[KIND_SENSORS, KIND_USAGE, KIND_JOB, KIND_FLIGHTS],
         )
 
     async def async_step_reconfigure(
@@ -605,6 +623,7 @@ class PageFlow(ConfigSubentryFlow):
         steps = {
             KIND_USAGE: self.async_step_usage,
             KIND_JOB: self.async_step_job,
+            KIND_FLIGHTS: self.async_step_flights,
         }
         step = steps.get(self._data.get(CONF_KIND, ""), self.async_step_sensors)
         return await step()
@@ -766,6 +785,83 @@ class PageFlow(ConfigSubentryFlow):
             else:
                 return await self._continue(KIND_JOB, shown)
         return self._page_form(KIND_JOB, schema, _in_sections(schema, shown), errors)
+
+    def _flight_sensor_choice(self, unit: str) -> tuple[SelectSelector, str] | None:
+        """Return the sensors with aircraft and the one to suggest.
+
+        Two entries of that integration give their sensors the same name, so the
+        size of the area is what tells them apart.
+        """
+        sensors = find_sensors(self.hass)
+        stored = self._data.get(CONF_ENTITY_ID)
+        if stored:
+            sensors.setdefault(stored, None)
+        if not sensors:
+            return None
+        names = {}
+        for entity_id, reach in sensors.items():
+            size = ""
+            if reach is not None:
+                size = f"{_from_km(reach, unit):.3g} {unit}, "
+            names[entity_id] = (
+                f"{_entity_name(self.hass, entity_id)} ({size}{entity_id})"
+            )
+        choice = SelectSelector(
+            SelectSelectorConfig(
+                options=[
+                    SelectOptionDict(value=entity_id, label=name)
+                    for entity_id, name in names.items()
+                ],
+                mode=SelectSelectorMode.DROPDOWN,
+            )
+        )
+        return choice, stored or next(iter(sensors))
+
+    async def async_step_flights(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Pick the sensor with the aircraft, and what counts as overhead."""
+        unit = self.hass.config.units.length_unit
+        if (found := self._flight_sensor_choice(unit)) is None:
+            return self.async_abort(reason="no_flight_sensors")
+        choice, suggested = found
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_TITLE): TextSelector(),
+                vol.Required(CONF_ENTITY_ID): choice,
+                vol.Optional(FIELD_RADAR): _number(1, 500, unit, None),
+                vol.Required(
+                    FIELD_OVERHEAD,
+                    default=round(_from_km(DEFAULT_OVERHEAD_KM, unit), 1),
+                ): _number(0, 20, unit, None),
+                vol.Required(SECTION_WHEN): section(
+                    vol.Schema(WHEN_SECTION), {"collapsed": True}
+                ),
+            }
+        )
+        errors: dict[str, str] = {}
+        if user_input is None:
+            shown = {CONF_TITLE: "Flights", CONF_ENTITY_ID: suggested, **self._data}
+            for field, key in FLIGHT_DISTANCES.items():
+                if (stored := self._data.get(key)) is not None:
+                    shown[field] = float(f"{_from_km(stored, unit):.4g}")
+        else:
+            shown = _flat(user_input)
+            if CONF_TITLE in shown:
+                for field, key in FLIGHT_DISTANCES.items():
+                    if (given := shown.pop(field, None)) is not None:
+                        # Kept in one unit, whatever Home Assistant shows later.
+                        shown[key] = round(
+                            DistanceConverter.convert(
+                                given, unit, UnitOfLength.KILOMETERS
+                            ),
+                            3,
+                        )
+                return await self._continue(KIND_FLIGHTS, shown)
+            errors[CONF_TITLE] = "title_needed"
+        return self._page_form(
+            KIND_FLIGHTS, schema, _in_sections(schema, shown), errors
+        )
 
     def _page_form(
         self,

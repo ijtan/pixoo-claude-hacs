@@ -9,8 +9,8 @@ HA states -> sources.py -> pages (pure data) -> pixelkit.render() -> controller 
 ## Rules
 1. `pixelkit/` is pure: stdlib and Pillow only, relative imports only, no clock, no I/O, no Home Assistant. Same input, same pixels. It must import as a top-level package with the integration folder on `sys.path`.
 2. Nothing outside `pixelkit/` draws. Nothing inside it knows about entities, services or the device.
-3. Severity is decided once, in `sources.py`, in the sensor's own unit, with hysteresis and an optional hold time. Widgets only colour by it.
-4. Any widget works for any `Reading` in any slot it declares. A missing, stale, huge, negative or non-Latin value must still give a tidy cell. One bad reading never affects its neighbours.
+3. Severity is decided once, in `sources.py`, in the unit the levels were set in, with hysteresis and an optional hold time. A value in another unit is converted first (`units.py`); if that is impossible, a repair says so. Widgets only colour by it.
+4. Any widget works for any `Reading` in any slot it declares. A missing, stale, huge, negative or non-Latin value must still give a tidy cell. One bad reading or page never affects its neighbours, and is logged once.
 5. One worker per panel drives the display. Events only mark it dirty; the newest state wins.
 
 ## Panel protocol
@@ -19,11 +19,14 @@ Uploaded multi-frame GIFs loop forever on the panel, and the old loop keeps show
 - One request in flight. `PicID` always rises. Session start, and every 32 pushes: `Draw/ResetHttpGifId`, check `error_code`, then read the id back with `Draw/GetHttpGifId`.
 - Animation is a burst of single frames: 500 ms apart, at most 6, ending on the still. The still must make sense by itself.
 - Page switch: cancel the burst between requests, let the request in flight finish, push the new still.
-- Failure: exponential back-off, log once, start a new session, push the *current* page.
+- Failure: back off, at most 25 s, so a page is back within half a minute after a power cut. Log once, from the second failure on. Start a new session and push the *current* page. The outage ends at the first picture that arrives, because a panel that starts up may answer questions before it can draw.
+- Screen off, by us or in the Divoom app: push nothing. The panel is asked once a minute.
 
 ## What is shown first
 The rotation shows the pages worth showing, in order. A page counts its time from the moment it is on the panel.
 Something may go in front for a limited time: a critical sensor (its whole page, once per alert), a message, a requested page, or a usage milestone. The newest goes first; what it covered comes back if it has time left. A milestone never covers the others.
+Alerts are not queued. Each time the panel can show something, every page with a critical sensor that did not take over yet gets one turn. What came and went while the screen was off or away leaves nothing behind. After a turn the sensor rests for 10 minutes, so one that flaps does not own the panel.
+
 With no page left, the panel gets its own channel back, once.
 
 ## Tests

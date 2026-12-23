@@ -2,8 +2,7 @@
 
 Your Claude and Codex usage, and any Home Assistant sensor, on a [Divoom Pixoo 64](https://divoom.com/products/pixoo-64). It talks to the panel over your own network. No Divoom account is needed.
 
-<!-- IMAGE: docs/images/sheet.png is the overview of all pages. -->
-![Example pages](docs/images/sheet.png)
+![A room, power use, four devices and a climate page](docs/images/home.png)
 
 ## Install
 
@@ -26,7 +25,9 @@ These pages appear by themselves when one of these integrations is set up:
 
 The page comes forward once when you pass 50, 75, 90 and 100 %.
 
-<!-- IMAGE: usage page, normal and full. -->
+![Usage in normal use, nearly full, used up, and Claude and Codex on one page](docs/images/usage.png)
+
+The mark in each bar shows how much of the time has passed.
 
 ## Add a sensor
 
@@ -36,8 +37,12 @@ The second step is optional:
 
 - **Shown as**: bar, big number, trend line, gauge, status or countdown. Automatic picks what fits.
 - **Alerts**: a warning changes the colour. A critical value turns red and takes over the panel once, for a minute. Choose whether high or low values are bad.
-- **Only after**: how many minutes a value must stay bad. Use this for values with short spikes.
+- **Only after**: how many minutes a value must stay bad. Power and temperature sensors often spike, so give them about 5 minutes.
 - **Zero means off**: for devices that report 0 when they are switched off.
+
+A sensor that keeps crossing its level takes over at most once every 10 minutes. You can change that in the options. Alerts from while the screen was off are not repeated later: only what is still critical is shown.
+
+If a sensor starts to report in another unit, such as kW instead of W, its levels follow. If they cannot, a repair asks you to check them.
 
 Sensors share pages automatically.
 
@@ -53,11 +58,15 @@ Pages are optional. Choose **Add page** to decide yourself what goes together.
 
 Every page can have its own time on screen, and can be hidden unless an entity is in a certain state.
 
-<!-- IMAGE: a sensor page, a usage page and a job page. -->
+![A dishwasher, a print, a finished print and a door](docs/images/jobs.png)
+
+[More examples](docs/images/sheet.png), and all [icons](docs/images/icons.png).
 
 ## Options
 
-Choose the gear on the integration page for the time per page, colours, the clock, alerts, and showing what is left instead of what is used.
+Choose the gear on the integration page for the time per page, colours, the clock, page dots, alerts, and showing what is left instead of what is used.
+
+![The themes](docs/images/themes.png)
 
 **Divoom channel when nothing is going on** hides usage pages you are not using. When no page is left, the panel shows its own channel.
 
@@ -70,7 +79,7 @@ Choose the gear on the integration page for the time per page, colours, the cloc
 | Button | Next page |
 | Binary sensor | Whether the panel answers |
 
-The image changes with every page. If you do not want that in your history, exclude it from the [recorder](https://www.home-assistant.io/integrations/recorder/).
+The image is always the current page when it is loaded. An open dashboard loads it again at most once a minute, and while nobody looks it adds nothing of its own to your history.
 
 ## Actions
 
@@ -93,6 +102,34 @@ data:
 
 `pixoo_claude.next_page` turns the page, or closes a message. With more than one panel, add `config_entry_id` to choose one.
 
+### Example: a print that failed
+
+A printer often says `failed` too when you cancel a print yourself. This example is for the [Bambu Lab](https://github.com/greghesp/ha-bambulab) integration, which gives the reason as a code. Change the entity ids to yours.
+
+```yaml
+alias: Show a failed print
+triggers:
+  - trigger: state
+    entity_id: sensor.printer_print_status
+    to: failed
+actions:
+  # The code comes at about the same time, and may not stay long.
+  - wait_template: "{{ state_attr('binary_sensor.printer_print_error', 'code') }}"
+    timeout: 5
+  # These two codes mean that you cancelled it.
+  - condition: template
+    value_template: >-
+      {{ state_attr('binary_sensor.printer_print_error', 'code')
+         not in ['0300_400C', '0500_400E'] }}
+  - action: pixoo_claude.show_message
+    data:
+      title: Print failed
+      text: "{{ states('sensor.printer_task_name') }}"
+      icon: printer
+      severity: critical
+      duration: 120
+```
+
 ## Upgrade from 1.x
 
 Update in HACS and restart. Your panel, options and sensors are kept.
@@ -108,7 +145,9 @@ To go back, download 1.0.16 in HACS. It can read the new settings, but does not 
 
 ## If something is wrong
 
-- **The panel cannot be reached**: check that it is on and that the address is right. The integration keeps trying, at most five minutes apart.
+- **The panel cannot be reached**: check that it is on and that the address is right. The integration keeps trying, about twice a minute.
+- **The page still flickers**: disable the integration, then run `python3 scripts/flicker_test.py <address>` from a copy of this repository. It shows the old and the new way of drawing and says what to look for.
+- **A repair says to check alert levels**: the sensor has another unit now. Open it, check the levels and submit.
 - **A repair says an entity does not exist**: open the sensor or page it names and pick another entity.
 - **Reporting a problem**: attach the diagnostics from the menu of the integration. They do not contain your address or names of sensors, but do contain entity ids.
 

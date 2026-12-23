@@ -5,8 +5,7 @@ Background is in [docs/ideas.md](docs/ideas.md). How it works is in [docs/DESIGN
 ## Before the 2.0.0 release
 
 - [ ] **Choose a licence.** HACS validation fails until the repository has a LICENSE file with an OSI licence.
-- [ ] **Watch the panel.** Confirm on the real panel that leaving an alert page no longer flickers.
-- [ ] Fill the places marked `IMAGE` in the README.
+- [ ] **Watch the panel.** Run `scripts/flicker_test.py` and confirm that leaving an alert page no longer flickers. Merging to `main` releases at once, so do this first.
 
 ## Done in 2.0.0
 

@@ -27,6 +27,7 @@ from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
 from .conftest import HOST, page, sensor
+from .fakes import settle
 from .test_v1_bugs import usage_entity
 
 ROOT = Path(__file__).parents[2] / "custom_components" / "pixoo_claude"
@@ -453,6 +454,32 @@ async def test_every_kind_of_page_draws_with_the_real_renderer(hass, home):
             assert len(frames.still) == 64 * 64 * 3
             assert len(frames.burst) < 6 + 1
             assert drawing.preview_png(frames.still).startswith(b"\x89PNG")
+
+
+@pytest.mark.parametrize(
+    ("code", "shown"),
+    [("0300_400C", False), ("0500_400E", False), ("0300_8003", True), (None, True)],
+)
+async def test_failed_print_example_from_the_readme(hass, home, code, shown):
+    blocks = (ROOT.parents[1] / "README.md").read_text().split("```yaml\n")[1:]
+    examples = [yaml.safe_load(block.split("```")[0]) for block in blocks]
+    (example,) = [example for example in examples if "triggers" in example]
+    await home.set_up()
+    hass.states.async_set("sensor.printer_print_status", "running")
+    hass.states.async_set("sensor.printer_task_name", "Cable clip")
+    assert await async_setup_component(hass, "automation", {"automation": example})
+    hass.states.async_set("sensor.printer_print_status", "failed")
+    await settle()
+    if code:
+        hass.states.async_set("binary_sensor.printer_print_error", "on", {"code": code})
+        await settle()
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=6))
+    await hass.async_block_till_done()
+    await home.wait(4)
+    messages = [p for p in home.painter.pages.values() if isinstance(p, MessagePage)]
+    assert bool(messages) is shown
+    if shown:
+        assert (messages[0].title, messages[0].text) == ("Print failed", "Cable clip")
 
 
 def test_forms_offer_what_the_renderer_has():

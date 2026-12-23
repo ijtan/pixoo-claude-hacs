@@ -14,6 +14,8 @@ None of this is in Divoom's documentation. People found it by filming panels and
 | The panel stops drawing after about 300 pictures without an id reset | reported by several projects, not measured |
 | Two requests at once show only the last picture | FiestaBoard |
 
+`scripts/flicker_test.py` shows the first row on your own panel. It has not been filmed on ours yet.
+
 ## Continuous motion
 
 Animations are bursts of up to six single pictures, half a second apart, that end on a still.

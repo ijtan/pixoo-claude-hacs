@@ -173,6 +173,28 @@ async def test_dots_count_what_is_in_the_rotation(home, gallery, weather):
         type(home.painter).__call__ = painter
 
 
+@pytest.mark.parametrize("fault", ["page_shown", "next_change", "hurry"])
+async def test_a_fault_with_photos_stops_no_other_page(
+    hass, home, gallery, monkeypatch, fault
+):
+    def broken(*_args):
+        raise ValueError("something")
+
+    monkeypatch.setattr(
+        f"custom_components.pixoo_claude.photos.PhotoSource.{fault}", broken
+    )
+    gallery.add(*range(6))
+    hass.states.async_set("sensor.b", "2")
+    await home.set_up(
+        album(), sensor("sensor.a"), sensor("sensor.b"), bars_per_page=1, page_seconds=8
+    )
+    await watch(home, 60)
+    await act(hass, "next_page")
+    start = home.clock.now()
+    await watch(home, 60)
+    assert len({p for p in home.seen_since(start) if isinstance(p, SensorPage)}) == 2
+
+
 async def test_each_can_be_asked_for(hass, home, gallery, weather):
     gallery.add(*range(6))
     await home.set_up(rain(), album(photos_when="when_idle"), sensor("sensor.a"))

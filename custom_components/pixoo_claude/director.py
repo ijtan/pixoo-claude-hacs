@@ -636,7 +636,7 @@ class Director:
     def page_shown(self, key: str, now: float) -> None:
         """Tell the photo pages which page is on the panel."""
         for own, source in self._photos.items():
-            source.page_shown(own == key, now)
+            self._safely(source.title, source.page_shown, own == key, now)
 
     def front_shown(self, key: str, now: float) -> None:
         """Start the time of the front page."""
@@ -649,7 +649,7 @@ class Director:
         """Drop the front page. With only photos to show, take the next one."""
         now = self._now()
         for source in self._photos.values():
-            source.hurry()
+            self._safely(source.title, source.hurry)
         front = self._current_front(now)
         if front is not None:
             self._fronts.remove(front)

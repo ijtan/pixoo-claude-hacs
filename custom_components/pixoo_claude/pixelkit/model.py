@@ -191,7 +191,62 @@ class OverheadPage:
     """What the altitude is written in: "ft" or "m"."""
 
 
-type Page = UsagePage | SensorPage | JobPage | MessagePage | RadarPage | OverheadPage
+class Falling(StrEnum):
+    """What comes down."""
+
+    RAIN = "rain"
+    SLEET = "sleet"
+    SNOW = "snow"
+    HAIL = "hail"
+    THUNDER = "thunder"
+
+
+@dataclass(frozen=True, slots=True)
+class RainHour:
+    """One hour of the forecast."""
+
+    hour: int
+    """On the clock at home, 0 to 23. A lower one than before is the next day."""
+    level: float | None = 0
+    """Height of its bar, 0 to 1. None when the forecast does not say."""
+    counts: bool = False
+    """Whether it is enough to be called rain."""
+    kind: Falling = Falling.RAIN
+    heavy: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class RainPage:
+    """When it starts to rain, or when it stops."""
+
+    title: str
+    """Not drawn. What falls stands there."""
+    kind: Falling | None = None
+    """None while it stays dry."""
+    now: bool = False
+    """It rains already, so `time` is when it stops."""
+    time: str = ""
+    """Clock time already formatted. Empty when only the day is known, or no end."""
+    day: str = ""
+    """Word for the day of `time`, such as "tomorrow". Empty for today."""
+    amount: float | None = None
+    """Everything that falls from the start to the end."""
+    unit: str = "mm"
+    chance: float | None = None
+    """Percent. Shown when there is no amount."""
+    heavy: bool | None = None
+    """None for ordinary rain, False for light rain."""
+    thunder: bool = False
+    """Whether thunder comes with it, now or later."""
+    hours: tuple[RainHour, ...] = ()
+    """From the current hour on, without holes."""
+    dry_hours: int = 0
+    """How long it surely stays dry."""
+
+
+type Page = (
+    UsagePage | SensorPage | JobPage | MessagePage | RadarPage | OverheadPage | RainPage
+)
 
 
 @dataclass(frozen=True, slots=True)

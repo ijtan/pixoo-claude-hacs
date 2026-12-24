@@ -9,12 +9,13 @@ from ..model import (
     OverheadPage,
     Page,
     RadarPage,
+    RainPage,
     SensorPage,
     Style,
     UsagePage,
 )
 from ..theme import get_theme
-from . import job, message, overhead, radar, sensors, usage
+from . import job, message, overhead, radar, rain, sensors, usage
 from .chrome import draw_dots
 
 __all__ = ["compose", "count_frames"]
@@ -40,6 +41,8 @@ def compose(page: Page, style: Style, phase: int | None = None) -> Canvas:
             # Like a message, it is no part of the rotation: no dots.
             overhead.draw(canvas, page, style, theme, phase)
             return canvas
+        case RainPage():
+            rain.draw(canvas, page, style, theme, phase)
     draw_dots(canvas, style, theme)
     return canvas
 
@@ -59,3 +62,5 @@ def count_frames(page: Page) -> int:
             return radar.frames(page)
         case OverheadPage():
             return overhead.frames(page)
+        case RainPage():
+            return rain.frames(page)

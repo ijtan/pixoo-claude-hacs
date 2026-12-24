@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from itertools import pairwise
 import math
+from typing import Any
 
 from pixelkit import THEME_NAMES, icons, render
 from pixelkit.canvas import Box, Canvas, Mark
 from pixelkit.model import (
     Airport,
+    Falling,
     Flight,
     JobPage,
     Layout,
@@ -16,6 +19,8 @@ from pixelkit.model import (
     OverheadPage,
     Page,
     RadarPage,
+    RainHour,
+    RainPage,
     Reading,
     SensorPage,
     Severity,
@@ -567,3 +572,123 @@ def test_only_the_tail_wears_the_colour_of_the_airline(heading: int) -> None:
     ]
     assert tail
     assert max(math.dist(a, b) for a in tail for b in tail) < 15
+
+
+# Rain
+
+
+def rain(**changes: Any) -> RainPage:
+    """Rain from 16:00 to 18:00, seen at noon."""
+    hours = tuple(
+        RainHour(hour, 0.5 * (hour in (16, 17)), hour in (16, 17))
+        for hour in range(12, 24)
+    )
+    page = RainPage("Rain", Falling.RAIN, time="16:00", amount=3.2, hours=hours)
+    return replace(page, **changes)
+
+
+def test_the_time_is_the_largest_thing() -> None:
+    """It must be read from across the room."""
+    found = {mark.what: mark.box.h for mark in marks(rain())}
+    assert found["16:00"] == 14
+    assert found["RAIN AT"] == found["3.2"] == 7
+    assert "RAIN UNTIL" in words(rain(now=True))
+
+
+@pytest.mark.parametrize("kind", list(Falling))
+@pytest.mark.parametrize("now", [True, False])
+def test_what_falls_is_a_word(kind: Falling, now: bool) -> None:
+    """The picture alone is too small for it."""
+    title = words(rain(kind=kind, now=now))[1]
+    assert title.split()[0] == kind.upper()
+    assert title.split()[1] in (("UNTIL", "TILL") if now else ("AT",))
+
+
+@pytest.mark.parametrize("theme", THEME_NAMES)
+def test_tomorrow_does_not_look_like_today(theme: str) -> None:
+    """Another first word, and the time in another colour."""
+    style = Style(theme=theme)
+    today, tomorrow = marks(rain(), style), marks(rain(day="tomorrow"), style)
+    assert today[1].what == "RAIN AT"
+    assert tomorrow[1].what == "TOMORROW"
+    assert "RAIN" in [mark.what for mark in tomorrow]
+    first, second = (
+        next(mark.colours[0] for mark in found if mark.what == "16:00")
+        for found in (today, tomorrow)
+    )
+    assert math.dist(first, second) > 60
+
+
+def test_an_end_tomorrow_names_the_day() -> None:
+    """Otherwise 7:00 could be this morning."""
+    found = words(rain(now=True, time="7:00", day="tomorrow"))
+    assert {"RAIN UNTIL", "7:00", "TOMORROW"} <= set(found)
+
+
+@pytest.mark.parametrize(
+    ("changes", "wanted", "unwanted"),
+    [
+        ({"heavy": True}, "HEAVY", "THUNDER"),
+        ({"heavy": False}, "LIGHT", "HEAVY"),
+        ({}, "3.2", "LIGHT"),
+        ({"heavy": True, "thunder": True}, "THUNDER", "HEAVY"),
+        ({"amount": None, "chance": 80}, "80", "3.2"),
+        ({"amount": 0.02}, "<0.1", "0"),
+        ({"amount": 0.02, "unit": "in"}, "0.02", "MM"),
+        ({"amount": 1.23, "unit": "in"}, "1.2", "1.23"),
+        ({"amount": 12.6}, "13", "12.6"),
+        ({"amount": 9.97}, "10", "10.0"),
+        ({"now": True, "time": ""}, "NOW", "RAIN UNTIL"),
+        ({"kind": None, "dry_hours": 12}, "DRY FOR", "RAIN AT"),
+    ],
+)
+def test_facts_about_rain(changes: dict[str, Any], wanted: str, unwanted: str) -> None:
+    """Only what helps, and numbers without noise."""
+    found = words(rain(**changes))
+    assert wanted in found
+    assert unwanted not in found
+
+
+def heights(page: RainPage) -> list[int]:
+    """Lit rows in the middle of each bar of a page with 12 hours."""
+    canvas = compose(page, CLOCK)
+    return [
+        sum(canvas.get(3 + 5 * bar, y) != (0, 0, 0) for y in range(40, 56))
+        for bar in range(12)
+    ]
+
+
+def test_bars() -> None:
+    """Dry is a line, drizzle is low, and nobody knows is a gap."""
+    levels = (0, 0.1, 0.9, None, 0.05, 0.5, 1, 7, 0, 0, 0, 0)
+    counts = (False, False, False, False, *(True,) * 8)
+    hours = tuple(
+        RainHour(hour, level, wet)
+        for hour, (level, wet) in enumerate(zip(levels, counts, strict=True))
+    )
+    assert heights(rain(hours=hours)) == [1, 2, 3, 0, 2, 8, 16, 16, 2, 2, 2, 2]
+
+
+@pytest.mark.parametrize(
+    ("hours", "lines"),
+    [
+        ((22, 23, 0, 1, 2, 3), 1),
+        ((0, 1, 2, 2, 3, 4), 0),  # the end of summer time
+        ((0, 1, 3, 4, 5, 6), 0),
+    ],
+)
+def test_midnight_is_a_line(hours: tuple[int, ...], lines: int) -> None:
+    """And an hour that comes twice is not."""
+    page = rain(hours=tuple(RainHour(hour) for hour in hours))
+    canvas = compose(page, CLOCK)
+    assert sum(canvas.get(x, 40) != (0, 0, 0) for x in range(64)) == lines
+
+
+@pytest.mark.parametrize("count", [1, 6, 12, 18, 24, 48])
+def test_the_axis_is_readable(count: int) -> None:
+    """Enough hours to find your place, with room between them."""
+    hours = tuple(RainHour((9 + index) % 24) for index in range(count))
+    axis = [mark for mark in marks(rain(hours=hours)) if mark.box.y == 57]
+    assert min(1, count // 6) <= len(axis) <= 5
+    for before, after in pairwise(axis):
+        assert after.box.x - before.box.right >= 3

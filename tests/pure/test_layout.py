@@ -12,6 +12,7 @@ from pixelkit.canvas import SAFE, Box, Canvas
 from pixelkit.icons import ICON_NAMES
 from pixelkit.model import (
     Airport,
+    Falling,
     Flight,
     JobPage,
     Layout,
@@ -20,6 +21,8 @@ from pixelkit.model import (
     OverheadPage,
     Page,
     RadarPage,
+    RainHour,
+    RainPage,
     Reading,
     SensorPage,
     Severity,
@@ -307,6 +310,41 @@ def test_the_nearest_aircraft_never_touches_the_words() -> None:
         flight = Flight("ZZ1", heading=heading, distance=far, bearing=bearing)
         found = problems(compose(RadarPage("R", (flight,), 200), PLAIN))
         assert not found, (bearing, heading, far, found)
+
+
+def test_random_rain_pages() -> None:
+    """Any forecast, with any part of it missing."""
+    dice = random.Random(5)
+    levels = [None, math.nan, 0, 0.004, 0.2, 0.7, 1, 5, -1, math.inf]
+    days = ["", "", "tomorrow", "tonight", "Wednesday", *LABELS]
+    for _ in range(400):
+        first = dice.randint(0, 23)
+        hours = tuple(
+            RainHour(
+                (first + index) % 24,
+                dice.choice(levels),
+                dice.random() > 0.5,
+                dice.choice(list(Falling)),
+                dice.random() > 0.8,
+            )
+            for index in range(dice.choice([0, 1, 5, 6, 12, 13, 24, 36, 48, 200]))
+        )
+        page = RainPage(
+            "R",
+            kind=dice.choice([None, *Falling]),
+            now=dice.random() > 0.5,
+            time=dice.choice(["", "7:00", "20:00", "20:48", "12:40 PM", "毛"]),
+            day=dice.choice(days),
+            amount=dice.choice(NUMBERS),
+            unit=dice.choice(["mm", "in"]),
+            chance=dice.choice(NUMBERS),
+            heavy=dice.choice([None, True, False]),
+            thunder=dice.random() > 0.5,
+            hours=hours,
+            dry_hours=dice.choice([0, 1, 12, 48, 9999]),
+        )
+        clock = dice.choice(["", "16:42", "12:59 PM"])
+        check(page, Style(clock=clock, page_index=1, page_count=3, show_dots=True))
 
 
 TEXTS = [*LABELS, "3.4 kW for 5 minutes", "word " * 80, "Ω" * 90]

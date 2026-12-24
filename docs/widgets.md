@@ -152,6 +152,15 @@ Any widget works in any place. Where one does not suit, the nearest that does is
 | `altitude_ft`, `climb_fpm`, `heading` | Feet, feet per minute, degrees |
 | `distance`, `bearing` | From home, in the unit of the page, and in degrees |
 
+`RainHour`, in the `hours` of a rain page, from the current hour on:
+
+| Field | Default | Meaning |
+|---|---|---|
+| `hour` | | On the clock, 0 to 23. A much lower one than before is the next day |
+| `level` | 0 | Height of the bar, 0 to 1. `null` when nobody knows |
+| `counts` | false | Whether it is enough to be called rain |
+| `kind`, `heavy` | `rain`, false | Its colour |
+
 Pages and style:
 
 | Type | Fields |
@@ -161,6 +170,7 @@ Pages and style:
 | `job` | `title`, `state`, `progress` (0 to 100), `remaining_s`, `finish_at` (a clock time as text), `detail`, `icon`, `severity`, `done`, `readings` (up to 3 small values) |
 | `radar` | `title` (not drawn), `flights`, `reach` (home to the outer ring), `unit` |
 | `overhead` | `title` (not drawn), `flight`, `home` (code of the local airport, drawn quieter), `altitude_unit` (`ft` or `m`) |
+| `rain` | `title` (not drawn), `kind` (`rain`, `sleet`, `snow`, `hail`, `thunder`, or none when dry), `now` (then `time` is the end), `time` and `day` as text, `amount`, `unit`, `chance`, `heavy` (`null` is ordinary, false is light), `thunder`, `hours`, `dry_hours` |
 | `message` | `title`, `text`, `icon`, `severity` |
 | `style` | `theme`, `clock` (text), `show_remaining`, `animate`, `show_dots` with `page_index` and `page_count` (a line along the bottom that shows which page this is) |
 

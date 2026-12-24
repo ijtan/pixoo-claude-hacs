@@ -1,7 +1,7 @@
 {
   "domain": "pixoo_claude",
   "name": "Pixoo Claude",
-  "after_dependencies": ["recorder", "weather"],
+  "after_dependencies": ["media_source", "recorder", "weather"],
   "categories": ["messaging_notifications.push_notifications"],
   "codeowners": ["@ijtan"],
   "config_flow": true,

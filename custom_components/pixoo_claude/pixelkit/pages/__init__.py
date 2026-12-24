@@ -8,6 +8,7 @@ from ..model import (
     MessagePage,
     OverheadPage,
     Page,
+    PhotoPage,
     RadarPage,
     RainPage,
     SensorPage,
@@ -15,7 +16,7 @@ from ..model import (
     UsagePage,
 )
 from ..theme import get_theme
-from . import job, message, overhead, radar, rain, sensors, usage
+from . import job, message, overhead, photo, radar, rain, sensors, usage
 from .chrome import draw_dots
 
 __all__ = ["compose", "count_frames"]
@@ -43,6 +44,10 @@ def compose(page: Page, style: Style, phase: int | None = None) -> Canvas:
             return canvas
         case RainPage():
             rain.draw(canvas, page, style, theme, phase)
+        case PhotoPage():
+            # Edge to edge. A line along the bottom would look like a fault in it.
+            photo.draw(canvas, page)
+            return canvas
     draw_dots(canvas, style, theme)
     return canvas
 
@@ -64,3 +69,5 @@ def count_frames(page: Page) -> int:
             return overhead.frames(page)
         case RainPage():
             return rain.frames(page)
+        case PhotoPage():
+            return 0

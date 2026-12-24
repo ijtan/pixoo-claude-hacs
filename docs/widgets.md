@@ -56,6 +56,8 @@ picture.still.save("office.png")   # a 64x64 Pillow image; picture.burst has the
 | `job` | Something with an end. The time left is the biggest thing. With an unknown progress the machine's picture stands where the bar would be, because an empty bar would claim the job has just begun |
 | `radar` | Aircraft within a range of home. The nearest is drawn as a small aircraft and named. In a crowd the dots shrink and lose their tails |
 | `overhead` | One aircraft: its route, the way it flies, type and altitude. Without a route its name takes that place |
+| `rain` | When rain or snow starts or stops, how much, and a bar for each hour. The time is the largest thing |
+| `photo` | A photo from edge to edge, with nothing on it. It is cut to a square, made small in linear light, and gets a little more contrast, colour and edge |
 | `message` | An alert or a note. Sizes shrink, then the picture goes, before any word is lost |
 
 Reading a usage meter:
@@ -171,6 +173,7 @@ Pages and style:
 | `radar` | `title` (not drawn), `flights`, `reach` (home to the outer ring), `unit` |
 | `overhead` | `title` (not drawn), `flight`, `home` (code of the local airport, drawn quieter), `altitude_unit` (`ft` or `m`) |
 | `rain` | `title` (not drawn), `kind` (`rain`, `sleet`, `snow`, `hail`, `thunder`, or none when dry), `now` (then `time` is the end), `time` and `day` as text, `amount`, `unit`, `chance`, `heavy` (`null` is ordinary, false is light), `thunder`, `hours`, `dry_hours` |
+| `photo` | `title` (not drawn), `picture`: the path of an image, from the folder of the JSON file. From Python it is the result of `photo.shrink` |
 | `message` | `title`, `text`, `icon`, `severity` |
 | `style` | `theme`, `clock` (text), `show_remaining`, `animate`, `show_dots` with `page_index` and `page_count` (a line along the bottom that shows which page this is) |
 

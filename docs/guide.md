@@ -3,7 +3,7 @@
 [Back to the README](../README.md)
 
 - [Sensors](#sensors) and their [alerts](#alerts)
-- [Pages](#pages), such as [flights](#flights) and [rain](#rain)
+- [Pages](#pages), such as [flights](#flights), [rain](#rain) and [photos](#photos)
 - [Options](#options)
 - [Entities](#entities)
 
@@ -51,6 +51,7 @@ Pages are optional: sensors without a page of their own share automatic pages. C
 | **Something that finishes** | A print, a wash or a dishwasher run. It appears while the job runs and shows when it is done |
 | **Flights** | A radar while aircraft are near, and the one that flies over you |
 | **Rain** | When rain or snow starts or stops. Hidden while it stays dry |
+| **Photos** | An album or folder, a different photo each time |
 
 Under **When and how long**, every page can have its own time on screen. It can also be hidden unless an entity is in a certain state.
 
@@ -128,6 +129,36 @@ An amount with a chance below 30 % does not count. If the forecast has no amount
 With an hourly forecast the page can tell the time. If there is only a forecast for whole days or for day and night, it says **today**, **tonight** or **tomorrow**, and a day counts from 1 mm.
 
 The forecast is read again every 10 minutes. If the weather entity goes away, the last one is used for up to 6 hours. The [action](automations.md) **Show page** also works in dry weather. Then the page says how long it stays dry.
+
+### Photos
+
+![Three panels with drawn pictures: a boat on a lake at sunset, a ginger cat, and a house in the snow at night](images/photos.png)
+
+This page shows one photo at a time, from edge to edge, without a clock or words. Each time the page comes round there is another one. Every photo has its turn before one comes again. When photos are all there is to show, they follow each other.
+
+1. Photos come from the media sources of Home Assistant. For [Immich](https://www.home-assistant.io/integrations/immich/), set up its integration. For photos of your own, put them in the [media folder](https://www.home-assistant.io/more-info/local-media/setup-media/).
+2. On the page of your panel, choose **Add page**, then **Photos**.
+3. Under **Album or folder**, open an album, your favourites, a person or a folder until you see the photos. Then choose it.
+
+| Setting | Default | What it does |
+|---|---|---|
+| **Album or folder** | | Only the photos right in it. Folders inside it are not used |
+| **Show photos** | In turn with the other pages | Or only when no other page has something to show |
+
+Usage pages and sensors nearly always have something to show, so with the second choice you may never see a photo. It suits a panel with jobs or pages that are hidden most of the time. Turn on **Divoom channel when nothing is going on** in the [options](#options) to hide unused usage pages too. Photos then take the place of that channel.
+
+**What works best.** The panel has 64x64 lamps. A face, a pet, or one thing on a calm background is easy to recognise. Groups and screenshots are not. Photos are cut to a square: the middle of a wide one, and the upper part of a tall one.
+
+**What can be read.** JPEG, PNG, WebP, AVIF, GIF, BMP and TIFF files up to 30 MB. Of moving pictures only the first one is shown, and videos are left out. HEIC photos of a phone work from Immich, but not from a folder.
+
+**When something changes.** New and deleted photos are noticed within about half an hour. While the server is away, the last photos go round again. If the album is gone, a repair says so.
+
+> [!IMPORTANT]
+> Everybody who can see the panel sees these photos. Make an album for it, and do not choose your favourites or a person without a thought.
+>
+> The image entity of the panel always shows the current page, so it shows the photo too. Everybody who can log in to your Home Assistant can open it. If you do not want that, disable the entity.
+
+Nothing about the photos goes into the log, the diagnostics or a repair. Home Assistant only keeps which album you chose. The small versions are kept in memory and are gone after a restart.
 
 ## Options
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
@@ -31,6 +32,7 @@ from .const import (
     CONF_METERS,
     CONF_PAGE_DOTS,
     CONF_PAGE_SECONDS,
+    CONF_PHOTOS_WHEN,
     CONF_SENSORS,
     CONF_SHOW_CLOCK,
     CONF_SHOW_ENTITY,
@@ -39,9 +41,11 @@ from .const import (
     DEFAULT_OPTIONS,
     KIND_FLIGHTS,
     KIND_JOB,
+    KIND_PHOTOS,
     KIND_RAIN,
     KIND_USAGE,
     MAX_PER_PAGE,
+    PHOTOS_WHEN_IDLE,
     SUBENTRY_PAGE,
     SUBENTRY_SENSOR,
 )
@@ -49,12 +53,14 @@ from .flights import FlightSource
 from .history import HistoryCache
 from .jobs import JobSource
 from .models import PixooConfigEntry, Scene, Slot
+from .photos import PhotoSource
 from .pixelkit.model import (
     JobPage,
     Layout,
     MessagePage,
     OverheadPage,
     Page,
+    PhotoPage,
     RadarPage,
     RainPage,
     Reading,
@@ -96,6 +102,8 @@ class PageSource:
     show_states: frozenset[str] = frozenset()
     sensors: tuple[SensorSource, ...] = ()
     alias: str = ""
+    filler: bool = False
+    """Only shown when no other page is worth it."""
 
     def is_called(self, name: str) -> bool:
         """Return True if this is a name for the page."""
@@ -187,6 +195,8 @@ class Director:
         self._jobs: dict[str, JobSource] = {}
         self._flights: dict[str, FlightSource] = {}
         self._rain: dict[str, RainSource] = {}
+        self._photos: dict[str, PhotoSource] = {}
+        self._photo_lock = asyncio.Lock()
         self._pages: list[PageSource] = []
 
         for account in self.accounts:
@@ -282,6 +292,23 @@ class Director:
             )
             self._rain[key] = rain
             page = PageSource(key, title, dwell, rain.page)
+            self._pages.append(page)
+        elif kind == KIND_PHOTOS:
+            photos = PhotoSource(
+                self._hass,
+                self._entry,
+                key,
+                title,
+                data,
+                dwell,
+                memory,
+                self._now,
+                self._wake,
+                self._photo_lock,
+            )
+            self._photos[key] = photos
+            page = PageSource(key, title, dwell, photos.page)
+            page.filler = data.get(CONF_PHOTOS_WHEN) == PHOTOS_WHEN_IDLE
             self._pages.append(page)
         else:
             if not sensors:
@@ -517,6 +544,19 @@ class Director:
         }
         return {key: units for key, units in found.items() if units is not None}
 
+    def missing_albums(self) -> set[str]:
+        """Return the photo pages whose album cannot be found."""
+        return {key for key, source in self._photos.items() if source.missing}
+
+    def on_missing_album(self, listener: Callable[[], None]) -> None:
+        """Call the listener when an album goes missing or is back."""
+        for source in self._photos.values():
+            source.missing_changed = listener
+
+    def describe_photos(self) -> list[dict[str, Any]]:
+        """Return numbers about the photo pages for diagnostics."""
+        return [source.describe() for source in self._photos.values()]
+
     def describe(self) -> list[dict[str, Any]]:
         """Return the pages for diagnostics."""
         now = self._now()
@@ -577,8 +617,10 @@ class Director:
             and (content := self._safely(page.name, page.build, now)) is not None
         ]
         worth = [
-            (page, content) for page, content in built if self._is_worth(page, content)
-        ]
+            (page, content)
+            for page, content in built
+            if not page.filler and self._is_worth(page, content)
+        ] or [(page, content) for page, content in built if page.filler]
         if not worth and not self.options[CONF_CLOUD_WHEN_IDLE]:
             worth = built
         slots = tuple(
@@ -586,7 +628,15 @@ class Director:
             for index, (page, content) in enumerate(worth)
         )
         front = self._front_slot(now, slots)
+        staying = front or (slots[0] if len(slots) == 1 else None)
+        for key, source in self._photos.items():
+            source.stays = staying is not None and staying.key == key
         return Scene(slots, front, self._next_change(now, bool(slots or front)))
+
+    def page_shown(self, key: str, now: float) -> None:
+        """Tell the photo pages which page is on the panel."""
+        for own, source in self._photos.items():
+            source.page_shown(own == key, now)
 
     def front_shown(self, key: str, now: float) -> None:
         """Start the time of the front page."""
@@ -596,8 +646,10 @@ class Director:
             self._was_seen(front, now)
 
     def dismiss_front(self) -> None:
-        """Drop the front page."""
+        """Drop the front page. With only photos to show, take the next one."""
         now = self._now()
+        for source in self._photos.values():
+            source.hurry()
         front = self._current_front(now)
         if front is not None:
             self._fronts.remove(front)
@@ -690,6 +742,10 @@ class Director:
             for source in self._flights.values()
         ]
         times += [
+            self._safely(photos.title, photos.next_change, now)
+            for photos in self._photos.values()
+        ]
+        times += [
             self._safely(rain.title, rain.next_change, now)
             for rain in self._rain.values()
         ]
@@ -735,7 +791,7 @@ def _worst(content: Page) -> Severity:
             (content.severity, *(item.severity for item in content.readings)),
             default=Severity.OK,
         )
-    if isinstance(content, RadarPage | OverheadPage | RainPage):
+    if isinstance(content, RadarPage | OverheadPage | RainPage | PhotoPage):
         return Severity.OK
     return content.severity
 

@@ -108,11 +108,19 @@ CONF_ALTITUDE_UNIT: Final = "altitude_unit"
 CONF_AHEAD_HOURS: Final = "ahead_hours"
 CONF_LEAST_MM: Final = "least_mm"
 
+CONF_ALBUM: Final = "album"
+CONF_ALBUM_PARENT: Final = "album_parent"
+CONF_PHOTOS_WHEN: Final = "photos_when"
+
 KIND_SENSORS: Final = "sensors"
 KIND_USAGE: Final = "usage"
 KIND_JOB: Final = "job"
 KIND_FLIGHTS: Final = "flights"
 KIND_RAIN: Final = "rain"
+KIND_PHOTOS: Final = "photos"
+
+PHOTOS_IN_TURN: Final = "in_turn"
+PHOTOS_WHEN_IDLE: Final = "when_idle"
 
 MAX_PER_PAGE: Final = 4
 DEFAULT_DONE_MINUTES: Final = 10

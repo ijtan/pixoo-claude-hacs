@@ -26,6 +26,8 @@ from homeassistant.helpers.selector import (
     EntitySelector,
     EntitySelectorConfig,
     EntityWithDeviceFilterSelectorConfig,
+    MediaSelector,
+    MediaSelectorConfig,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -45,6 +47,8 @@ from .const import (
     ALTITUDE_UNITS,
     CONF_ACTIVE_STATES,
     CONF_AHEAD_HOURS,
+    CONF_ALBUM,
+    CONF_ALBUM_PARENT,
     CONF_ALERT_COOLDOWN,
     CONF_ALERT_PRIORITY,
     CONF_ALERT_SECONDS,
@@ -85,6 +89,7 @@ from .const import (
     CONF_OVERHEAD_KM,
     CONF_PAGE_DOTS,
     CONF_PAGE_SECONDS,
+    CONF_PHOTOS_WHEN,
     CONF_PRECISION,
     CONF_PROGRESS_ENTITY,
     CONF_RADAR_KM,
@@ -113,17 +118,28 @@ from .const import (
     HIGH_IS_BAD,
     KIND_FLIGHTS,
     KIND_JOB,
+    KIND_PHOTOS,
     KIND_RAIN,
     KIND_SENSORS,
     KIND_USAGE,
     LOW_IS_BAD,
     MAX_PER_PAGE,
+    PHOTOS_IN_TURN,
+    PHOTOS_WHEN_IDLE,
     SUBENTRY_PAGE,
     SUBENTRY_SENSOR,
     VALUE_TYPE_PERCENTAGE,
     VALUE_TYPE_RAW,
 )
 from .flights import find_sensors
+from .photos import (
+    CONTENT_ID,
+    IMAGE_ENTITIES,
+    AwayError,
+    async_find_parent,
+    async_has_albums,
+    async_look,
+)
 from .pixelkit import ACCENT_NAMES, ICON_NAMES, THEME_NAMES
 from .pixelkit.model import Layout, WidgetKind
 from .rain import forecast_kinds, forecast_rank
@@ -624,7 +640,14 @@ class PageFlow(ConfigSubentryFlow):
         """Ask for the kind of page."""
         return self.async_show_menu(
             step_id="user",
-            menu_options=[KIND_SENSORS, KIND_USAGE, KIND_JOB, KIND_FLIGHTS, KIND_RAIN],
+            menu_options=[
+                KIND_SENSORS,
+                KIND_USAGE,
+                KIND_JOB,
+                KIND_FLIGHTS,
+                KIND_RAIN,
+                KIND_PHOTOS,
+            ],
         )
 
     async def async_step_reconfigure(
@@ -638,6 +661,7 @@ class PageFlow(ConfigSubentryFlow):
             KIND_JOB: self.async_step_job,
             KIND_FLIGHTS: self.async_step_flights,
             KIND_RAIN: self.async_step_rain,
+            KIND_PHOTOS: self.async_step_photos,
         }
         step = steps.get(self._data.get(CONF_KIND, ""), self.async_step_sensors)
         return await step()
@@ -949,6 +973,60 @@ class PageFlow(ConfigSubentryFlow):
                 )
                 return await self._continue(KIND_RAIN, shown)
         return self._page_form(KIND_RAIN, schema, _in_sections(schema, shown), errors)
+
+    async def async_step_photos(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Pick an album and when to show it."""
+        stored = self._data.get(CONF_ALBUM)
+        if stored is None and not await async_has_albums(self.hass):
+            return self.async_abort(reason="no_photos")
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_TITLE): TextSelector(),
+                vol.Required(CONF_ALBUM): MediaSelector(
+                    MediaSelectorConfig(accept=["directory"])
+                ),
+                vol.Required(CONF_PHOTOS_WHEN, default=PHOTOS_IN_TURN): _choice(
+                    [PHOTOS_IN_TURN, PHOTOS_WHEN_IDLE], "photos_when"
+                ),
+                vol.Required(SECTION_WHEN): section(
+                    vol.Schema(WHEN_SECTION), {"collapsed": True}
+                ),
+            }
+        )
+        errors: dict[str, str] = {}
+        shown: Mapping[str, Any] = {CONF_TITLE: "Photos", **self._data}
+        if user_input is not None:
+            # An album is a mapping too, but no section of the form.
+            album = user_input[CONF_ALBUM]
+            shown = {
+                **_flat({k: v for k, v in user_input.items() if k != CONF_ALBUM}),
+                CONF_ALBUM: album,
+            }
+            if CONF_TITLE not in shown:
+                errors[CONF_TITLE] = "title_needed"
+            elif stored and stored[CONTENT_ID] == album[CONTENT_ID]:
+                # Not looked at again, so the rest can change while it is away.
+                shown[CONF_ALBUM_PARENT] = self._data.get(CONF_ALBUM_PARENT)
+                return await self._continue(KIND_PHOTOS, shown)
+            else:
+                parent = await async_find_parent(self.hass, album)
+                if (error := await self._album_error(album[CONTENT_ID])) is None:
+                    shown[CONF_ALBUM_PARENT] = parent
+                    return await self._continue(KIND_PHOTOS, shown)
+                errors[CONF_ALBUM] = error
+        return self._page_form(KIND_PHOTOS, schema, _in_sections(schema, shown), errors)
+
+    async def _album_error(self, media_id: str) -> str | None:
+        """Return an error key when no photos can be found there."""
+        if media_id.startswith(IMAGE_ENTITIES + "/") or media_id == IMAGE_ENTITIES:
+            return "no_pictures"
+        try:
+            look = await async_look(self.hass, media_id, None)
+        except AwayError:
+            return "album_away"
+        return None if look.items else "no_pictures"
 
     def _page_form(
         self,

@@ -30,6 +30,9 @@ class Script:
     def scene(self, now):
         return Scene(tuple(self.slots), self.front, self.next_change)
 
+    def page_shown(self, key, now):
+        pass
+
     def front_shown(self, key, now):
         self.front_seen.append((key, now))
 

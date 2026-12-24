@@ -73,6 +73,9 @@
     {"name": "rain-daily", "type": "rain", "title": "Rain", "kind": "rain", "day": "tomorrow", "amount": 8.4, "chance": 90},
     {"name": "rain-daily-tonight", "type": "rain", "title": "Rain", "kind": "thunder", "day": "tonight", "chance": 60, "thunder": true},
     {"name": "rain-dry", "type": "rain", "title": "Rain", "dry_hours": 12, "hours": [{"hour": 16}, {"hour": 17}, {"hour": 18}, {"hour": 19}, {"hour": 20, "level": 0.1, "counts": false}, {"hour": 21, "level": 0.1, "counts": false}, {"hour": 22}, {"hour": 23}, {"hour": 0}, {"hour": 1}, {"hour": 2}, {"hour": 3}]},
-    {"name": "rain-dry-daily", "type": "rain", "title": "Rain"}
+    {"name": "rain-dry-daily", "type": "rain", "title": "Rain"},
+    {"name": "photo-lake", "type": "photo", "title": "Photos", "picture": "lake"},
+    {"name": "photo-cat", "type": "photo", "title": "Photos", "picture": "cat"},
+    {"name": "photo-night", "type": "photo", "title": "Photos", "picture": "night"}
   ]
 }

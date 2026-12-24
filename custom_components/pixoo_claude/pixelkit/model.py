@@ -244,8 +244,25 @@ class RainPage:
     """How long it surely stays dry."""
 
 
+@dataclass(frozen=True, slots=True)
+class PhotoPage:
+    """One photo, from edge to edge."""
+
+    title: str
+    """Not drawn. Words would hide too much of so few pixels."""
+    picture: bytes
+    """64x64 pixels as RGB, from ``photo.shrink``."""
+
+
 type Page = (
-    UsagePage | SensorPage | JobPage | MessagePage | RadarPage | OverheadPage | RainPage
+    UsagePage
+    | SensorPage
+    | JobPage
+    | MessagePage
+    | RadarPage
+    | OverheadPage
+    | RainPage
+    | PhotoPage
 )
 
 

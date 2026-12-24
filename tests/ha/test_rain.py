@@ -17,13 +17,14 @@ from custom_components.pixoo_claude import drawing
 from custom_components.pixoo_claude.diagnostics import (
     async_get_config_entry_diagnostics,
 )
+from custom_components.pixoo_claude.forecast import Forecast, read_forecast
 from custom_components.pixoo_claude.pixelkit.model import (
     Falling,
     RainPage,
     SensorPage,
     Style,
 )
-from custom_components.pixoo_claude.rain import Forecast, RainSource, read_forecast
+from custom_components.pixoo_claude.rain import RainSource
 from custom_components.pixoo_claude.sources import Memory
 from homeassistant.components.weather import WeatherEntity, WeatherEntityFeature
 from homeassistant.components.weather.const import DATA_COMPONENT
@@ -253,7 +254,7 @@ async def test_every_word_for_a_day_means_the_right_one(hass, utc, freezer, zone
             lambda: None,
         )
         pieces = read_forecast(items, "hourly", "mm")
-        source._known["last"] = Forecast("hourly", pieces, "mm", 0.0)
+        source.reader.known["last"] = Forecast("hourly", pieces, "mm", 0.0)
         found = source.page(0.0)
         if found.kind is None:
             assert first + turn * HOUR > now + 48 * HOUR
@@ -296,7 +297,7 @@ async def test_which_night_is_tonight(hass, utc, freezer, start, moment, word):
         hour(start + 12, chance=0) | {"is_daytime": True},
     ]
     pieces = read_forecast(items, "twice_daily", "mm")
-    source._known["last"] = Forecast("twice_daily", pieces, "mm", 0.0)
+    source.reader.known["last"] = Forecast("twice_daily", pieces, "mm", 0.0)
     found = source.page(0.0)
     assert (found.day if found.kind else None) == word
 
@@ -626,6 +627,7 @@ async def test_errors_are_logged_once_and_tried_again(home, weather, caplog):
     assert await shown(home, rain(), seconds=600) is None
     assert 9 <= len(weather.asked) <= 12
     assert caplog.text.count("could not read the forecast") == 1
+    assert "no answer" not in caplog.text, "it could name the town"
     weather.error = None
     weather.hours = day(9, [0, 2, 0])
     assert (await seen(home, 90)).time == "10:00"

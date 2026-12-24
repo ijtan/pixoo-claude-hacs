@@ -132,6 +132,7 @@ from .const import (
     VALUE_TYPE_RAW,
 )
 from .flights import find_sensors
+from .forecast import forecast_kinds, forecast_rank
 from .photos import (
     CONTENT_ID,
     IMAGE_ENTITIES,
@@ -143,7 +144,6 @@ from .photos import (
 )
 from .pixelkit import ACCENT_NAMES, ICON_NAMES, THEME_NAMES
 from .pixelkit.model import Layout, WidgetKind
-from .rain import forecast_kinds, forecast_rank
 from .sources import current_unit, to_number, usable
 from .units import converter
 

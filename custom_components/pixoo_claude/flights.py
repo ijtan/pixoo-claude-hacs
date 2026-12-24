@@ -251,18 +251,25 @@ class FlightSource:
         self._radar_km = to_number(data.get(CONF_RADAR_KM))
         radius = to_number(data.get(CONF_OVERHEAD_KM))
         self._radius = DEFAULT_OVERHEAD_KM if radius is None else max(0.0, radius)
-        self._unit = hass.config.units.length_unit
-        self._altitude_unit = str(data.get(CONF_ALTITUDE_UNIT))
-        if self._altitude_unit not in ALTITUDE_UNITS:
-            # Also for pages from before there was a choice.
-            metric = self._unit == UnitOfLength.KILOMETERS
-            self._altitude_unit = "m" if metric else "ft"
+        self._altitude_choice = str(data.get(CONF_ALTITUDE_UNIT))
         self._tracks: dict[str, Track] = memory.keep(
             f"flights:{key}", self.entity_id, dict
         )
         self._passes = memory.keep("passes", None, Passes)
         self._state: State | None = None
         self._reach = DEFAULT_RADAR_KM
+
+    @property
+    def _unit(self) -> str:
+        """Return the unit of distances. Home Assistant can change it at any time."""
+        return self._hass.config.units.length_unit
+
+    @property
+    def _altitude_unit(self) -> str:
+        if self._altitude_choice in ALTITUDE_UNITS:
+            return self._altitude_choice
+        # Also for pages from before there was a choice.
+        return "m" if self._unit == UnitOfLength.KILOMETERS else "ft"
 
     # Reading the sensor
 
@@ -405,7 +412,8 @@ class FlightSource:
     def overhead_page(self, key: str, before: OverheadPage) -> OverheadPage:
         """Return the page with the newest facts, or as it was when it left."""
         track = self._tracks.get(key)
-        return replace(before, flight=track.flight) if track else before
+        page = replace(before, altitude_unit=self._altitude_unit)
+        return replace(page, flight=track.flight) if track else page
 
     def was_shown(self, key: str, now: float) -> None:
         """Do not show this pass again, and give the pages some time."""

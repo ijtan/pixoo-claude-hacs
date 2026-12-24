@@ -646,6 +646,21 @@ async def test_altitude_follows_home_assistant_or_the_choice(
     assert {p.flight.altitude_ft for p in over} == {3000}, "the feed has feet"
 
 
+async def test_a_new_unit_system_counts_at_once(hass, home, sky):
+    """Home Assistant does not reload anything when it changes."""
+    sky.planes = [Plane("ZZ1", -20, 30, 90, knots=0)]
+    await home.set_up(flights(sky))
+    await sky.fly(20)
+    assert (home.page.reach, home.page.unit) == (50, "km")
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    await sky.fly(20)
+    assert (home.page.reach, home.page.unit) == (31.1, "mi")
+    sky.planes = [Plane("ZZ2", -1 - 0.129 * sky.now, 0, 90)]
+    await sky.fly(10)
+    over = [p for p in home.painter.pages.values() if isinstance(p, OverheadPage)]
+    assert {p.altitude_unit for p in over} == {"ft"}
+
+
 async def test_aircraft_without_a_heading_is_overhead_where_it_is(hass, home, sky):
     sky.planes = [Plane("ZZ1", 0.5, 0.5, 90, knots=0, extra={"heading": None})]
     await home.set_up(flights(sky))

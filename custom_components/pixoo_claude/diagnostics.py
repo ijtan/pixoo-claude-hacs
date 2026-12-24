@@ -5,17 +5,15 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
+from homeassistant.components.weather.const import DOMAIN as WEATHER_DOMAIN
 from homeassistant.core import HomeAssistant
 
 from .const import (
     CONF_ALBUM,
     CONF_ALBUM_PARENT,
-    CONF_ENTITY_ID,
     CONF_IP_ADDRESS,
-    CONF_KIND,
     CONF_LABEL,
     CONF_NAME,
-    KIND_RAIN,
 )
 from .models import PixooConfigEntry
 
@@ -37,9 +35,13 @@ async def async_get_config_entry_diagnostics(
     data = entry.runtime_data
     stored = async_redact_data(entry.as_dict(), TO_REDACT)
     for subentry in stored["subentries"]:
-        if subentry["data"].get(CONF_KIND) == KIND_RAIN:
-            # Weather entities are often called after the town.
-            subentry["data"] = async_redact_data(subentry["data"], {CONF_ENTITY_ID})
+        # Weather entities are often called after the town.
+        towns = {
+            key
+            for key, value in subentry["data"].items()
+            if isinstance(value, str) and value.startswith(f"{WEATHER_DOMAIN}.")
+        }
+        subentry["data"] = async_redact_data(subentry["data"], towns)
     return {
         "entry": stored,
         "panel": data.controller.describe(),

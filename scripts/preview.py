@@ -19,7 +19,9 @@ Writes to ``preview/`` unless told otherwise with ``--out``:
 
 A page in the JSON file is its type plus the fields of the matching class in
 ``pixelkit/model.py``. See ``examples/pages.json``. A reading with ``warn`` and
-``critical`` but no ``severity`` is judged by its value.
+``critical`` but no ``severity`` is judged by its value. The ``picture`` of a
+photo is the path of an image, from the folder of the JSON file, or the name of one
+that ``scenes.py`` draws.
 
 With ``--fixtures STATES.json`` a field may point at saved Home Assistant
 states instead of holding a value: ``{"$state": "sensor.x"}``,
@@ -49,7 +51,9 @@ import pixelkit  # noqa: E402
 from pixelkit import model  # noqa: E402
 from pixelkit.canvas import Canvas  # noqa: E402
 from pixelkit.parts import draw_icon  # noqa: E402
+from pixelkit.photo import shrink  # noqa: E402
 from pixelkit.theme import get_theme  # noqa: E402
+from scenes import SCENES, as_file  # noqa: E402
 
 PAGE_TYPES = {
     "usage": model.UsagePage,
@@ -58,6 +62,7 @@ PAGE_TYPES = {
     "message": model.MessagePage,
     "radar": model.RadarPage,
     "overhead": model.OverheadPage,
+    "photo": model.PhotoPage,
 }
 ENUMS = {
     "severity": lambda v: (
@@ -180,6 +185,11 @@ def judge(reading: dict[str, Any]) -> model.Severity:
     return model.Severity.WARN if side * value >= side * warn else model.Severity.OK
 
 
+def photo(name: str, folder: Path) -> bytes:
+    """Make a photo small, as the integration does."""
+    return shrink(as_file(name) if name in SCENES else (folder / name).read_bytes())
+
+
 def load_pages(
     path: Path, fixtures: Path | None = None
 ) -> list[tuple[str, model.Page, model.Style]]:
@@ -195,6 +205,8 @@ def load_pages(
         name = entry.pop("name", f"page-{number}")
         style = {**data.get("style", {}), **entry.pop("style", {})}
         scene = saved.scene(entry.pop("scenario", None)) if fixtures else None
+        if kind == "photo":
+            entry["picture"] = photo(entry["picture"], path.parent)
         page = build(PAGE_TYPES[kind], resolve(entry, scene))
         pages.append((name, page, build(model.Style, style)))
     return pages

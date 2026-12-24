@@ -189,7 +189,25 @@ class OverheadPage:
     """Code of the local airport. Its end of the route is drawn quieter."""
 
 
-type Page = UsagePage | SensorPage | JobPage | MessagePage | RadarPage | OverheadPage
+@dataclass(frozen=True, slots=True)
+class PhotoPage:
+    """One photo, from edge to edge."""
+
+    title: str
+    """Not drawn. Words would hide too much of so few pixels."""
+    picture: bytes
+    """64x64 pixels as RGB, from ``photo.shrink``."""
+
+
+type Page = (
+    UsagePage
+    | SensorPage
+    | JobPage
+    | MessagePage
+    | RadarPage
+    | OverheadPage
+    | PhotoPage
+)
 
 
 @dataclass(frozen=True, slots=True)

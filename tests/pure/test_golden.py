@@ -12,7 +12,7 @@ from pathlib import Path
 from layout_check import problems
 from PIL import Image, ImageChops
 from pixelkit import FRAME_MS, MAX_FRAMES, render
-from pixelkit.model import Page, Style
+from pixelkit.model import Page, RainPage, Style
 from pixelkit.pages import compose, count_frames
 from preview import EXAMPLES, load_pages
 import pytest
@@ -43,6 +43,17 @@ def test_example(name: str, page: Page, style: Style, update_golden: bool) -> No
     with Image.open(path) as saved:
         assert saved.size == image.size
         assert ImageChops.difference(saved.convert("RGB"), image).getbbox() is None
+
+
+def test_rain_examples_agree_with_themselves() -> None:
+    """The time on the page is where the bars begin or end."""
+    checked = 0
+    for name, page, _ in PAGES:
+        if isinstance(page, RainPage) and page.time and page.hours:
+            turn = next(hour.hour for hour in page.hours if hour.counts is not page.now)
+            assert page.time == f"{turn}:00", name
+            checked += 1
+    assert checked >= 8
 
 
 def test_no_golden_is_left_over() -> None:

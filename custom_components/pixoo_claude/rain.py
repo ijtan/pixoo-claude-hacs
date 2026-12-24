@@ -77,6 +77,7 @@ HOUR = timedelta(hours=1)
 LONGEST_PIECE = timedelta(hours=6)
 LONGEST_GUESS = timedelta(hours=2)
 """How long the current weather stands in for hours the forecast leaves out."""
+FAR = timedelta(days=5)
 SHORTEST_CHART = 6
 NIGHT_ENDS = 5
 """Before this hour people still call it tonight."""
@@ -207,6 +208,9 @@ def read_forecast(items: object, kind: str, unit: str) -> tuple[Piece, ...]:
 def _whole_day(piece: Piece) -> Piece:
     """Stretch a piece over its day at home, whatever hour it was given."""
     day = dt_util.as_local(piece.start).date()
+    if piece.start.time() == time() and dt_util.as_local(piece.start).hour > 12:
+        # Midnight in UTC stands for the date, not for the evening before it.
+        day = piece.start.date()
     return replace(piece, start=_midnight(day), end=_midnight(day + timedelta(days=1)))
 
 
@@ -249,11 +253,19 @@ def _day_word(moment: datetime, now: datetime) -> str:
     return there.strftime("%A")
 
 
-def _night_word(moment: datetime, now: datetime) -> str:
-    """Return the same for a time on the clock: 2:00 is still tonight."""
+def _night_word(moment: datetime, now: datetime, *, night: bool = False) -> str:
+    """Return the same for a time on the clock: 2:00 is still tonight.
+
+    In the small hours the night that comes after the day is not tonight yet.
+    ``night`` is for a whole night, whatever hour it is said to begin.
+    """
     word = _day_word(moment, now)
-    early = dt_util.as_local(moment).hour < NIGHT_ENDS
-    return "tonight" if early and word == "tomorrow" else word
+    if word == "tomorrow" and dt_util.as_local(moment).hour < NIGHT_ENDS:
+        return word if dt_util.as_local(now).hour < NIGHT_ENDS else "tonight"
+    if night and not word:
+        later = moment > now and dt_util.as_local(now).hour < NIGHT_ENDS
+        return word if later else "tonight"
+    return word
 
 
 def _clock_time(moment: datetime) -> str:
@@ -437,6 +449,8 @@ class RainSource:
         change: datetime | None = spell[0].start
         if raining:
             change = spell[-1].end if last + 1 < len(pieces) else None
+            if change and change - moment > FAR:
+                change = None  # a weekday could be this one or the next
         return self._describe(
             RainPage(
                 self.title,
@@ -455,10 +469,12 @@ class RainSource:
         until = moment + self._ahead * HOUR
         for piece in pieces:
             if piece.start <= until and self._is_wet(piece, whole_day=True):
-                day = _day_word(piece.start, moment)
-                page = RainPage(
-                    self.title, day="tonight" if piece.night and not day else day
+                day = (
+                    _night_word(piece.start, moment, night=True)
+                    if piece.night
+                    else _day_word(piece.start, moment)
                 )
+                page = RainPage(self.title, day=day)
                 page = self._describe(page, known, [piece])
                 heavy = (piece.amount or 0) >= HEAVY_DAY_MM or (
                     piece.amount is None and _is_heavy(piece) is True

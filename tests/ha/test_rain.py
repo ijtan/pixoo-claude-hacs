@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from itertools import pairwise
 import json
 import logging
+import random
 
 import pytest
 
@@ -22,11 +23,14 @@ from custom_components.pixoo_claude.pixelkit.model import (
     SensorPage,
     Style,
 )
+from custom_components.pixoo_claude.rain import Forecast, RainSource, read_forecast
+from custom_components.pixoo_claude.sources import Memory
 from homeassistant.components.weather import WeatherEntity, WeatherEntityFeature
 from homeassistant.components.weather.const import DATA_COMPONENT
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 
 from .conftest import page, sensor
@@ -199,6 +203,127 @@ async def test_another_day_is_named(home, weather, start, ahead, word):
     weather.hours = day(9, [0] * (start - 9) + [2] + [0] * 5)
     found = await shown(home, rain(ahead_hours=ahead))
     assert (found.time, found.day) == (f"{start % 24}:00", word)
+
+
+def understood(word, clock, now):
+    """Return the moment a person has in mind who reads this at that time."""
+    hour, minute = map(int, clock.split(":"))
+    if word == "":
+        days = 0
+    elif word == "tomorrow":
+        days = 1
+    elif word == "tonight":
+        assert now.hour >= 5, "it is night already, so which one?"
+        days = 1 if hour < 5 else 0
+    else:
+        days = next(n for n in range(2, 7) if f"{now + timedelta(n):%A}" == word)
+    day = now.date() + timedelta(days)
+    return day, hour, minute
+
+
+@pytest.mark.parametrize(
+    "zone",
+    ["UTC", "Europe/Oslo", "America/New_York", "Asia/Kolkata", "Pacific/Apia"],
+)
+async def test_every_word_for_a_day_means_the_right_one(hass, utc, freezer, zone):
+    """Any start or end, seen at any time of the day."""
+    await hass.config.async_set_time_zone(zone)
+    hass.states.async_set("weather.example_town", "cloudy", {"supported_features": 2})
+    dice = random.Random(zone)
+    words = set()
+    for _ in range(1500):
+        now = at(0) + timedelta(minutes=dice.randrange(60 * 24 * 400))
+        freezer.move_to(now)
+        first = now.replace(minute=0)
+        turn, raining = dice.randint(1, 100), dice.random() < 0.5
+        items = [
+            {
+                "datetime": (first + n * HOUR).isoformat(),
+                "precipitation": 2 if (n < turn) is raining else 0,
+            }
+            for n in range(102)
+        ]
+        source = RainSource(
+            hass,
+            None,
+            "k",
+            "Rain",
+            {"entity_id": "weather.example_town", "ahead_hours": 48},
+            Memory(),
+            lambda: None,
+        )
+        pieces = read_forecast(items, "hourly", "mm")
+        source._known["last"] = Forecast("hourly", pieces, "mm", 0.0)
+        found = source.page(0.0)
+        if found.kind is None:
+            assert first + turn * HOUR > now + 48 * HOUR
+            continue
+        assert found.now is raining
+        change = dt_util.as_local(first + turn * HOUR)
+        meant = understood(found.day, found.time, dt_util.as_local(now))
+        assert meant == (change.date(), change.hour, change.minute), (now, change)
+        words.add(found.day)
+    assert {"", "tonight", "tomorrow"} < words
+
+
+async def test_rain_for_days_has_no_end(home, weather):
+    """After a week a weekday could be this one or the next."""
+    weather.hours = day(9, [1] * 24 * 7 + [0] * 5)
+    found = await shown(home, rain())
+    assert (found.now, found.time, found.day) == (True, "", "")
+
+
+@pytest.mark.parametrize(
+    ("start", "moment", "word"),
+    [
+        (18, 9, "tonight"),
+        (18, 20, "tonight"),
+        (18, 26, "tonight"),
+        (24, 20, "tonight"),
+        (42, 9, None),
+        (42, 25, ""),
+        (42, 30.9, "tonight"),
+    ],
+)
+async def test_which_night_is_tonight(hass, utc, freezer, start, moment, word):
+    freezer.move_to(at(0) + moment * HOUR)
+    hass.states.async_set("weather.example_town", "cloudy", {"supported_features": 4})
+    data = {"entity_id": "weather.example_town", "ahead_hours": 18}
+    source = RainSource(hass, None, "k", "Rain", data, Memory(), lambda: None)
+    items = [
+        hour(start - 12, chance=0) | {"is_daytime": True},
+        hour(start, chance=90) | {"is_daytime": False},
+        hour(start + 12, chance=0) | {"is_daytime": True},
+    ]
+    pieces = read_forecast(items, "twice_daily", "mm")
+    source._known["last"] = Forecast("twice_daily", pieces, "mm", 0.0)
+    found = source.page(0.0)
+    assert (found.day if found.kind else None) == word
+
+
+@pytest.mark.parametrize(
+    ("zone", "stamp"),
+    [
+        ("America/New_York", "2026-12-02T00:00:00+00:00"),
+        ("America/Los_Angeles", "2026-12-02T00:00:00Z"),
+        ("Pacific/Honolulu", "2026-12-02T00:00:00+00:00"),
+        ("America/New_York", "2026-12-02T05:00:00+00:00"),
+        ("America/New_York", "2026-12-02T12:00:00-05:00"),
+        ("America/New_York", "2026-12-02"),
+        ("Europe/Oslo", "2026-12-02T00:00:00+00:00"),
+        ("Europe/Oslo", "2026-12-01T23:00:00+00:00"),
+        ("Pacific/Auckland", "2026-12-02T00:00:00+00:00"),
+        ("Pacific/Auckland", "2026-12-01T11:00:00+00:00"),
+        ("UTC", "2026-12-02T00:00:00+00:00"),
+    ],
+)
+async def test_whole_days_are_days_at_home(hass, zone, stamp):
+    """Midnight in UTC is the evening before in America. The date is what counts."""
+    await hass.config.async_set_time_zone(zone)
+    (piece,) = read_forecast([{"datetime": stamp}], "daily", "mm")
+    begin, end = dt_util.as_local(piece.start), dt_util.as_local(piece.end)
+    assert f"{begin:%F %H:%M}" == "2026-12-02 00:00"
+    assert f"{end:%F %H:%M}" == "2026-12-03 00:00"
 
 
 async def test_rain_that_ends_tomorrow_or_never(home, weather):

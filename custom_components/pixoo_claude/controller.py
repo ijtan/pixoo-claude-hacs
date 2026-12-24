@@ -63,6 +63,9 @@ class SceneSource(Protocol):
     def scene(self, now: float) -> Scene:
         """Return what is worth showing."""
 
+    def page_shown(self, key: str, now: float) -> None:
+        """Hear that another page, or the front page, is now on the panel."""
+
     def front_shown(self, key: str, now: float) -> None:
         """Hear that the front page is on the panel."""
 
@@ -373,6 +376,7 @@ class Controller:
         """Start the time of a page that is now on the panel, and move the rotation."""
         self._shown = slot
         self._shown_at = now
+        self._source.page_shown(slot.key, now)
         if scene.front is not None:
             self._source.front_shown(slot.key, now)
         for index, other in enumerate(scene.slots):

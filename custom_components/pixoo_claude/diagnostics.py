@@ -7,10 +7,24 @@ from typing import Any
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_IP_ADDRESS, CONF_LABEL, CONF_NAME
+from .const import (
+    CONF_ALBUM,
+    CONF_ALBUM_PARENT,
+    CONF_IP_ADDRESS,
+    CONF_LABEL,
+    CONF_NAME,
+)
 from .models import PixooConfigEntry
 
-TO_REDACT = {CONF_IP_ADDRESS, CONF_LABEL, CONF_NAME, "title", "unique_id"}
+TO_REDACT = {
+    CONF_ALBUM,
+    CONF_ALBUM_PARENT,
+    CONF_IP_ADDRESS,
+    CONF_LABEL,
+    CONF_NAME,
+    "title",
+    "unique_id",
+}
 
 
 async def async_get_config_entry_diagnostics(
@@ -22,4 +36,5 @@ async def async_get_config_entry_diagnostics(
         "entry": async_redact_data(entry.as_dict(), TO_REDACT),
         "panel": data.controller.describe(),
         "pages": data.director.describe(),
+        "photos": data.director.describe_photos(),
     }

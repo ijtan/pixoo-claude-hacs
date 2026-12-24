@@ -198,13 +198,15 @@
             "sensors": "Sensors",
             "usage": "Usage limits",
             "job": "Something that finishes",
-            "flights": "Flights"
+            "flights": "Flights",
+            "photos": "Photos"
           },
           "menu_option_descriptions": {
             "sensors": "One to four of your sensors together",
             "usage": "Percentages that reset, such as a data plan",
             "job": "A print, a wash or a dishwasher run",
-            "flights": "Aircraft around you, and the one overhead"
+            "flights": "Aircraft around you, and the one overhead",
+            "photos": "An album, a different photo each time"
           }
         },
         "sensors": {
@@ -390,6 +392,33 @@
             }
           }
         },
+        "photos": {
+          "title": "Photos page",
+          "description": "Shows one photo at a time, cut to a square. Everybody who can see the panel sees them, so an album made for it is a good idea.",
+          "data": {
+            "title": "Title",
+            "album": "Album or folder",
+            "photos_when": "Show photos"
+          },
+          "data_description": {
+            "title": "For the Show page action. It is not drawn.",
+            "album": "Open an album of Immich, or a folder of your media, until you see the photos. Then choose it. Folders inside it are not used.",
+            "photos_when": "If other pages always have something to show, photos only appear in turn with them."
+          },
+          "sections": {
+            "when": {
+              "name": "When and how long",
+              "data": {
+                "dwell": "Seconds on screen",
+                "show_entity": "Only show when this entity"
+              },
+              "data_description": {
+                "dwell": "For each photo. Leave empty to use the time set for all pages.",
+                "show_entity": "The page is hidden unless this entity is in a state you choose in the next step. Leave empty to always show the page."
+              }
+            }
+          }
+        },
         "states": {
           "title": "Which states count",
           "description": "Choose at least one state for each entity. If a device is off now, its states may be missing from the list. Type them instead, for example running.",
@@ -409,11 +438,14 @@
         "too_many_sensors": "A page holds up to four sensors.",
         "too_many_job_sensors": "A job page holds up to two sensors.",
         "job_needs_entity": "Pick at least one of state, progress, time left or finish time.",
-        "pick_state": "Pick at least one state."
+        "pick_state": "Pick at least one state.",
+        "no_pictures": "There are no photos right here. Open an album or folder until you see the photos, then choose it. Videos, HEIC files in your own folders and image entities do not count.",
+        "album_away": "This album cannot be read now. Check that its server is running and that you can open the album under Media."
       },
       "abort": {
         "no_sensors": "Add a sensor first, then put it on a page.",
-        "no_flight_sensors": "No Flightradar24 sensor was found. Install the Flightradar24 integration and add it with a wide area around your home, for example a radius of 50000 meters. Then add this page again."
+        "no_flight_sensors": "No Flightradar24 sensor was found. Install the Flightradar24 integration and add it with a wide area around your home, for example a radius of 50000 meters. Then add this page again.",
+        "no_photos": "Home Assistant has no photos to choose from. Set up the Immich integration, or put photos in the media folder of Home Assistant. When you can see them under Media, add this page again."
       }
     }
   },
@@ -454,6 +486,10 @@
     }
   },
   "issues": {
+    "album_missing": {
+      "title": "The album of {title} on {panel} cannot be found",
+      "description": "Home Assistant cannot find or open the album or folder that {title} shows on {panel}. It may have been deleted, moved or renamed.\n\nOpen the integration, choose {title} and pick another album, or delete the page there. This message goes away by itself when the album is back."
+    },
     "missing_entity": {
       "title": "{panel} uses an entity that does not exist",
       "description": "{title} on {panel} uses `{entity_id}`, which Home Assistant does not know.\n\nOpen the integration, choose {title} and pick another entity, or delete it there. This message goes away by itself when the entity is back."
@@ -556,6 +592,12 @@
         "monokai": "Monokai",
         "ember": "Ember",
         "ice": "Ice"
+      }
+    },
+    "photos_when": {
+      "options": {
+        "in_turn": "In turn with the other pages",
+        "when_idle": "Only when no other page has something to show"
       }
     },
     "color": {

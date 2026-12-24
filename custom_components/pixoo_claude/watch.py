@@ -91,6 +91,7 @@ def async_watch(
         ):
             checker.async_check_soon()
 
+    director.on_missing_album(checker.async_check_soon)
     if director.entity_ids:
         entry.async_on_unload(
             async_track_state_change_event(hass, director.entity_ids, state_changed)
@@ -151,7 +152,7 @@ def async_watch(
 
 
 class _Repairs:
-    """Reports entities that do not exist, and levels in a unit that is gone."""
+    """Reports entities and albums that do not exist, and levels in an old unit."""
 
     def __init__(
         self, hass: HomeAssistant, entry: PixooConfigEntry, director: Director
@@ -208,6 +209,13 @@ class _Repairs:
                         "old": old or "-",
                         "new": new or "-",
                     },
+                )
+        for subentry_id in self._director.missing_albums():
+            if (stored := self._entry.subentries.get(subentry_id)) is not None:
+                found[f"{start}_album_{subentry_id}"] = (
+                    subentry_id,
+                    "album_missing",
+                    {"title": stored.title},
                 )
         return found
 

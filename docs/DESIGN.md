@@ -30,13 +30,22 @@ Something may go in front for a limited time: a critical sensor (its whole page,
 Alerts are not queued. Each time the panel can show something, every page with a critical sensor that did not take over yet gets one turn. What came and went while the screen was off or away leaves nothing behind. After a turn the sensor rests for 10 minutes, so one that flaps does not own the panel.
 Aircraft are not queued either. One is picked at the moment it is overhead, and only if nothing better is in front. Then no other for 2 minutes, and not the same one until it was gone for 10.
 
-With no page left, the panel gets its own channel back, once.
+With no page left, photos that wait for that moment are shown. Without those, the panel gets its own channel back, once.
 
 ## Aircraft
 `flights.py` reads the `flights` and `bounds` of a Flightradar24 sensor. The middle of the area is home.
 - An update comes every 20 s, and an airliner flies 2 to 5 km in that time. So positions are moved along the heading, for at most 90 s, and the time overhead comes from the predicted closest approach. A position that the feed repeats keeps its age.
 - The radar is looked at again every 10 s while something flies. It is a value update like any other: single pictures, at least 5 s apart, and only when a lamp changes.
 - Positions, bounds and distances tell where somebody lives. They never go into diagnostics or the log, and `pixelkit` gets only distance and direction.
+
+## Photos
+`photos.py` reads any folder of Home Assistant's media sources. `pixelkit/photo.py` turns a file into 64x64 pixels.
+- The display never waits for a photo. One background task keeps two ready. When none came in time, the photo of longest ago is shown again. Of each photo only the 64x64 pixels are kept, and at most 14 of them.
+- The photo changes when another page comes on the panel. When no other page takes the next turn, it changes after its time on screen.
+- The thumbnail of the source is used first, and the file only when there is none or it is too small. At most 30 MB are read, and 25 million pixels unpacked. The size is known before anything is unpacked, and large JPEG files are read at a part of their size.
+- Immich answers "empty" for most errors. So an album counts as gone only when the folder around it lists others, and as empty only when it is so twice.
+- Photos are private. Errors of other code are logged by their type only, because their text may hold a name, a path or a link. The album is left out of diagnostics.
+- Averages are made in linear light, or the lights of a night scene vanish. No dithering: the panel takes full colours, so it would only add noise.
 
 ## Tests
 `tests/ha/fakes.py` has a panel that keeps the rules above and shows the flicker when they are broken, and a clock that only moves when told. `tests/pure/` runs with only Pillow.
@@ -49,6 +58,7 @@ With no page left, the panel gets its own channel back, once.
 | `JobPage` | something with an end: print, washer, dishwasher |
 | `RadarPage` | aircraft within a range of home, the nearest one named |
 | `OverheadPage` | the one aircraft above the house. Never in the rotation |
+| `PhotoPage` | a photo, already 64x64. No clock and no dots |
 | `MessagePage` | alerts and the `show_message` action |
 
 ## Compatibility

@@ -39,6 +39,7 @@ from .const import (
     DEFAULT_OPTIONS,
     KIND_FLIGHTS,
     KIND_JOB,
+    KIND_RAIN,
     KIND_USAGE,
     MAX_PER_PAGE,
     SUBENTRY_PAGE,
@@ -55,12 +56,14 @@ from .pixelkit.model import (
     OverheadPage,
     Page,
     RadarPage,
+    RainPage,
     Reading,
     SensorPage,
     Severity,
     Style,
     UsagePage,
 )
+from .rain import RainSource
 from .sources import Memory, SensorConfig, SensorSource, usable
 from .usage import (
     CLAUDE_DOMAIN,
@@ -159,7 +162,9 @@ class Director:
     ) -> None:
         """Read the configuration once. A change reloads the entry."""
         self._hass = hass
+        self._entry = entry
         self._now = now
+        self._wake = wake
         options: dict[str, Any] = {**DEFAULT_OPTIONS, **entry.options}
         self.options = options
         self._page_seconds = max(2.0, float(options[CONF_PAGE_SECONDS]))
@@ -181,6 +186,7 @@ class Director:
         self._usage: dict[str, UsageSource] = {}
         self._jobs: dict[str, JobSource] = {}
         self._flights: dict[str, FlightSource] = {}
+        self._rain: dict[str, RainSource] = {}
         self._pages: list[PageSource] = []
 
         for account in self.accounts:
@@ -212,6 +218,7 @@ class Director:
                 for source in self._flights.values()
                 if source.entity_id
             }
+            | {rain.entity_id for rain in self._rain.values() if rain.entity_id}
             | {page.show_entity for page in self._pages if page.show_entity}
         )
 
@@ -268,6 +275,13 @@ class Director:
             source = FlightSource(self._hass, key, title, data, memory)
             self._flights[key] = source
             page = PageSource(key, title, dwell, source.radar)
+            self._pages.append(page)
+        elif kind == KIND_RAIN:
+            rain = RainSource(
+                self._hass, self._entry, key, title, data, memory, self._wake
+            )
+            self._rain[key] = rain
+            page = PageSource(key, title, dwell, rain.page)
             self._pages.append(page)
         else:
             if not sensors:
@@ -359,6 +373,8 @@ class Director:
             self._safely(job.title, job.observe, now)
         for source in self._flights.values():
             self._safely(source.title, source.observe, now)
+        for rain in self._rain.values():
+            self._safely(rain.title, rain.observe, now)
         for key, usage in self._usage.items():
             if (
                 self._safely(usage.config.title, usage.observe)
@@ -657,6 +673,8 @@ class Director:
             return any(reading.available for reading in content.readings)
         if isinstance(content, RadarPage):
             return bool(content.flights)
+        if isinstance(content, RainPage):
+            return content.kind is not None
         return True
 
     def _next_change(self, now: float, showing: bool) -> float | None:
@@ -670,6 +688,10 @@ class Director:
         times += [
             self._safely(source.title, source.next_change, now)
             for source in self._flights.values()
+        ]
+        times += [
+            self._safely(rain.title, rain.next_change, now)
+            for rain in self._rain.values()
         ]
         times += [
             quiet
@@ -713,7 +735,7 @@ def _worst(content: Page) -> Severity:
             (content.severity, *(item.severity for item in content.readings)),
             default=Severity.OK,
         )
-    if isinstance(content, RadarPage | OverheadPage):
+    if isinstance(content, RadarPage | OverheadPage | RainPage):
         return Severity.OK
     return content.severity
 

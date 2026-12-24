@@ -7,6 +7,7 @@ from typing import Any
 
 import probatio as vol
 
+from homeassistant.components.weather.const import DOMAIN as WEATHER_DOMAIN
 from homeassistant.config_entries import (
     SOURCE_RECONFIGURE,
     ConfigEntry,
@@ -16,13 +17,15 @@ from homeassistant.config_entries import (
     OptionsFlow,
     SubentryFlowResult,
 )
-from homeassistant.const import UnitOfLength
+from homeassistant.const import UnitOfLength, UnitOfPrecipitationDepth
 from homeassistant.core import HomeAssistant, callback, split_entity_id
 from homeassistant.data_entry_flow import AbortFlow, section
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     BooleanSelector,
     EntitySelector,
+    EntitySelectorConfig,
+    EntityWithDeviceFilterSelectorConfig,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -41,6 +44,7 @@ from .const import (
     ALTITUDE_AUTO,
     ALTITUDE_UNITS,
     CONF_ACTIVE_STATES,
+    CONF_AHEAD_HOURS,
     CONF_ALERT_COOLDOWN,
     CONF_ALERT_PRIORITY,
     CONF_ALERT_SECONDS,
@@ -71,6 +75,7 @@ from .const import (
     CONF_KIND,
     CONF_LABEL,
     CONF_LAYOUT,
+    CONF_LEAST_MM,
     CONF_LEVEL_UNIT,
     CONF_MARGIN,
     CONF_MAX,
@@ -98,14 +103,17 @@ from .const import (
     CONF_WARN,
     CONF_WIDGET,
     CONF_ZERO_IS_OFF,
+    DEFAULT_AHEAD_HOURS,
     DEFAULT_DONE_MINUTES,
     DEFAULT_HISTORY_HOURS,
+    DEFAULT_LEAST_MM,
     DEFAULT_OPTIONS,
     DEFAULT_OVERHEAD_KM,
     DOMAIN,
     HIGH_IS_BAD,
     KIND_FLIGHTS,
     KIND_JOB,
+    KIND_RAIN,
     KIND_SENSORS,
     KIND_USAGE,
     LOW_IS_BAD,
@@ -118,6 +126,7 @@ from .const import (
 from .flights import find_sensors
 from .pixelkit import ACCENT_NAMES, ICON_NAMES, THEME_NAMES
 from .pixelkit.model import Layout, WidgetKind
+from .rain import forecast_kinds, forecast_rank
 from .sources import current_unit, to_number, usable
 from .units import converter
 
@@ -595,6 +604,7 @@ FIELD_RADAR = "radar_range"
 FIELD_OVERHEAD = "overhead_distance"
 FLIGHT_DISTANCES = {FIELD_RADAR: CONF_RADAR_KM, FIELD_OVERHEAD: CONF_OVERHEAD_KM}
 """Fields in the user's unit, and where they are kept in kilometres."""
+FIELD_LEAST = "least_rain"
 
 
 def _from_km(kilometres: float, unit: str) -> float:
@@ -614,7 +624,7 @@ class PageFlow(ConfigSubentryFlow):
         """Ask for the kind of page."""
         return self.async_show_menu(
             step_id="user",
-            menu_options=[KIND_SENSORS, KIND_USAGE, KIND_JOB, KIND_FLIGHTS],
+            menu_options=[KIND_SENSORS, KIND_USAGE, KIND_JOB, KIND_FLIGHTS, KIND_RAIN],
         )
 
     async def async_step_reconfigure(
@@ -627,6 +637,7 @@ class PageFlow(ConfigSubentryFlow):
             KIND_USAGE: self.async_step_usage,
             KIND_JOB: self.async_step_job,
             KIND_FLIGHTS: self.async_step_flights,
+            KIND_RAIN: self.async_step_rain,
         }
         step = steps.get(self._data.get(CONF_KIND, ""), self.async_step_sensors)
         return await step()
@@ -868,6 +879,76 @@ class PageFlow(ConfigSubentryFlow):
         return self._page_form(
             KIND_FLIGHTS, schema, _in_sections(schema, shown), errors
         )
+
+    def _weather_entity(self) -> str | None:
+        """Return the stored weather entity, or the one with the best forecast."""
+        if stored := self._data.get(CONF_ENTITY_ID):
+            return str(stored)
+        found = self.hass.states.async_all(WEATHER_DOMAIN)
+        found.sort(key=lambda state: forecast_rank(forecast_kinds(state)))
+        return found[0].entity_id if found else None
+
+    async def async_step_rain(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Pick the weather entity, and what counts as rain."""
+        if (suggested := self._weather_entity()) is None:
+            return self.async_abort(reason="no_weather")
+        unit = self.hass.config.units.accumulated_precipitation_unit
+        inches = unit == UnitOfPrecipitationDepth.INCHES
+        step, most, digits = (0.01, 1, 2) if inches else (0.1, 20, 1)
+
+        def shown_least(stored: float) -> float:
+            given = DistanceConverter.convert(
+                stored, UnitOfPrecipitationDepth.MILLIMETERS, unit
+            )
+            return max(step, round(given, digits))
+
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_TITLE): TextSelector(),
+                vol.Required(CONF_ENTITY_ID): EntitySelector(
+                    EntitySelectorConfig(
+                        filter=EntityWithDeviceFilterSelectorConfig(
+                            domain=WEATHER_DOMAIN
+                        )
+                    )
+                ),
+                vol.Required(CONF_AHEAD_HOURS, default=DEFAULT_AHEAD_HOURS): _number(
+                    1, 48, "h"
+                ),
+                vol.Required(
+                    FIELD_LEAST, default=shown_least(DEFAULT_LEAST_MM)
+                ): _number(step, most, unit, step),
+                vol.Required(SECTION_WHEN): section(
+                    vol.Schema(WHEN_SECTION), {"collapsed": True}
+                ),
+            }
+        )
+        errors: dict[str, str] = {}
+        if user_input is None:
+            shown = {CONF_TITLE: "Rain", CONF_ENTITY_ID: suggested, **self._data}
+            if (stored := self._data.get(CONF_LEAST_MM)) is not None:
+                shown[FIELD_LEAST] = shown_least(stored)
+        else:
+            shown = _flat(user_input)
+            state = self.hass.states.get(shown[CONF_ENTITY_ID])
+            if CONF_TITLE not in shown:
+                errors[CONF_TITLE] = "title_needed"
+            elif usable(state) is not None and not forecast_kinds(state):
+                errors[CONF_ENTITY_ID] = "no_forecast"
+            else:
+                shown[CONF_AHEAD_HOURS] = int(shown[CONF_AHEAD_HOURS])
+                shown[CONF_LEAST_MM] = round(
+                    DistanceConverter.convert(
+                        shown.pop(FIELD_LEAST),
+                        unit,
+                        UnitOfPrecipitationDepth.MILLIMETERS,
+                    ),
+                    3,
+                )
+                return await self._continue(KIND_RAIN, shown)
+        return self._page_form(KIND_RAIN, schema, _in_sections(schema, shown), errors)
 
     def _page_form(
         self,

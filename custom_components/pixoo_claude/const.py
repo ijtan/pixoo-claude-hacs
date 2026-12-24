@@ -105,16 +105,22 @@ CONF_RADAR_KM: Final = "radar_km"
 CONF_OVERHEAD_KM: Final = "overhead_km"
 CONF_ALTITUDE_UNIT: Final = "altitude_unit"
 
+CONF_AHEAD_HOURS: Final = "ahead_hours"
+CONF_LEAST_MM: Final = "least_mm"
+
 KIND_SENSORS: Final = "sensors"
 KIND_USAGE: Final = "usage"
 KIND_JOB: Final = "job"
 KIND_FLIGHTS: Final = "flights"
+KIND_RAIN: Final = "rain"
 
 MAX_PER_PAGE: Final = 4
 DEFAULT_DONE_MINUTES: Final = 10
 DEFAULT_OVERHEAD_KM: Final = 1.0
 ALTITUDE_AUTO: Final = "auto"
 ALTITUDE_UNITS: Final = ("ft", "m")
+DEFAULT_AHEAD_HOURS: Final = 12
+DEFAULT_LEAST_MM: Final = 0.3
 
 # Usage pages
 MILESTONES: Final = (50, 75, 90, 100)

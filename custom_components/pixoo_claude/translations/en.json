@@ -198,13 +198,15 @@
             "sensors": "Sensors",
             "usage": "Usage limits",
             "job": "Something that finishes",
-            "flights": "Flights"
+            "flights": "Flights",
+            "rain": "Rain"
           },
           "menu_option_descriptions": {
             "sensors": "One to four of your sensors together",
             "usage": "Percentages that reset, such as a data plan",
             "job": "A print, a wash or a dishwasher run",
-            "flights": "Aircraft around you, and the one overhead"
+            "flights": "Aircraft around you, and the one overhead",
+            "rain": "When it starts or stops, shown only when rain is near"
           }
         },
         "sensors": {
@@ -392,6 +394,35 @@
             }
           }
         },
+        "rain": {
+          "title": "Rain page",
+          "description": "Appears when rain or snow is coming, and says when. While it rains, it says when it stops. It is hidden while it stays dry.",
+          "data": {
+            "title": "Title",
+            "entity_id": "Weather",
+            "ahead_hours": "Look ahead",
+            "least_rain": "Counts as rain from"
+          },
+          "data_description": {
+            "title": "For the Show page action. It is not drawn.",
+            "entity_id": "Any weather entity. One with an hourly forecast can tell the time. With a daily forecast the page can only tell the day.",
+            "ahead_hours": "The page appears when rain starts within this time. The chart covers it too.",
+            "least_rain": "In one hour. The default leaves out drizzle. If the forecast has no amounts, a chance of 50 % counts."
+          },
+          "sections": {
+            "when": {
+              "name": "When and how long",
+              "data": {
+                "dwell": "Seconds on screen",
+                "show_entity": "Only show when this entity"
+              },
+              "data_description": {
+                "dwell": "Leave empty to use the time set for all pages.",
+                "show_entity": "The page is hidden unless this entity is in a state you choose in the next step. Leave empty to show it whenever rain is near."
+              }
+            }
+          }
+        },
         "states": {
           "title": "Which states count",
           "description": "Choose at least one state for each entity. If a device is off now, its states may be missing from the list. Type them instead, for example running.",
@@ -411,11 +442,13 @@
         "too_many_sensors": "A page holds up to four sensors.",
         "too_many_job_sensors": "A job page holds up to two sensors.",
         "job_needs_entity": "Pick at least one of state, progress, time left or finish time.",
-        "pick_state": "Pick at least one state."
+        "pick_state": "Pick at least one state.",
+        "no_forecast": "This entity has no forecast. Pick another one."
       },
       "abort": {
         "no_sensors": "Add a sensor first, then put it on a page.",
-        "no_flight_sensors": "No Flightradar24 sensor was found. Install the Flightradar24 integration and add it with a wide area around your home, for example a radius of 50000 meters. Then add this page again."
+        "no_flight_sensors": "No Flightradar24 sensor was found. Install the Flightradar24 integration and add it with a wide area around your home, for example a radius of 50000 meters. Then add this page again.",
+        "no_weather": "Home Assistant has no weather entity. Add a weather integration first, for example Meteorologisk institutt (Met.no). Then add this page again."
       }
     }
   },

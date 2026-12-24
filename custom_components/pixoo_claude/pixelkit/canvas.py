@@ -139,7 +139,10 @@ class Canvas:
         self, x: int, y: int, rows: Glyph, colour: Colour, second: Colour | None = None
     ) -> None:
         """Draw a picture and record it: '#' in the first colour, 'o' in the second."""
-        inks = {"#": colour, "o": second or colour}
+        self.picture(x, y, rows, {"#": colour, "o": second or colour})
+
+    def picture(self, x: int, y: int, rows: Glyph, inks: Mapping[str, Colour]) -> None:
+        """Draw a picture whose letters each have a colour, and record it."""
         lit = {
             (x + i, y + j): inks[cell]
             for j, row in enumerate(rows)

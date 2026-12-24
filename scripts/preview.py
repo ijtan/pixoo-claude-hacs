@@ -63,6 +63,8 @@ PAGE_TYPES = {
     "radar": model.RadarPage,
     "overhead": model.OverheadPage,
     "rain": model.RainPage,
+    "clock": model.ClockPage,
+    "weather": model.WeatherPage,
     "photo": model.PhotoPage,
 }
 ENUMS = {
@@ -72,6 +74,7 @@ ENUMS = {
     "widget": model.WidgetKind,
     "layout": model.Layout,
     "kind": model.Falling,
+    "sky": model.Sky,
 }
 EXAMPLES = ROOT / "examples" / "pages.json"
 PAPER = (30, 31, 36)
@@ -165,6 +168,10 @@ def build(cls: type, data: dict[str, Any]) -> Any:
         out["flights"] = tuple(build(model.Flight, item) for item in out["flights"])
     if "hours" in out:
         out["hours"] = tuple(build(model.RainHour, item) for item in out["hours"])
+    if "ahead" in out:
+        out["ahead"] = tuple(build(model.Ahead, item) for item in out["ahead"])
+    if "light" in out:
+        out["light"] = tuple((start, end) for start, end in out["light"])
     for end in ("origin", "destination"):
         if end in out:
             out[end] = build(model.Airport, out[end])

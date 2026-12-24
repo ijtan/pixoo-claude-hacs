@@ -245,6 +245,72 @@ class RainPage:
 
 
 @dataclass(frozen=True, slots=True)
+class ClockPage:
+    """The time, large."""
+
+    title: str
+    """Not drawn. The time needs the room."""
+    time: str
+    """Already formatted, such as "16:42"."""
+    date: str = ""
+    """Weekday or month and the day, such as "Wed 24". Up to 6 letters."""
+    half: str = ""
+    """"AM" or "PM" on a 12-hour clock."""
+    passed: float | None = None
+    """How much of the day is over, 0 to 1. None draws no line of the day."""
+    light: tuple[tuple[float, float], ...] = ()
+    """When the sun is up, as parts of the day."""
+    temperature: float | None = None
+
+
+class Sky(StrEnum):
+    """Weather, by the names Home Assistant has for it."""
+
+    CLEAR_NIGHT = "clear-night"
+    CLOUDY = "cloudy"
+    EXCEPTIONAL = "exceptional"
+    FOG = "fog"
+    HAIL = "hail"
+    LIGHTNING = "lightning"
+    LIGHTNING_RAINY = "lightning-rainy"
+    PARTLY_CLOUDY = "partlycloudy"
+    POURING = "pouring"
+    RAINY = "rainy"
+    SNOWY = "snowy"
+    SNOWY_RAINY = "snowy-rainy"
+    SUNNY = "sunny"
+    WINDY = "windy"
+    WINDY_VARIANT = "windy-variant"
+
+
+@dataclass(frozen=True, slots=True)
+class Ahead:
+    """The weather of a day or a night to come."""
+
+    label: str
+    """Such as "today", "night" or "Thu"."""
+    sky: Sky | None = None
+    night: bool = False
+    high: float | None = None
+    low: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class WeatherPage:
+    """The weather now and what comes next."""
+
+    title: str
+    """Not drawn. The picture says what it is about."""
+    sky: Sky | None = None
+    night: bool = False
+    """Shows the moon instead of the sun."""
+    temperature: float | None = None
+    """All temperatures are in one unit, the one of the home."""
+    ahead: tuple[Ahead, ...] = ()
+    """Up to three. Without any, the weather is written out."""
+
+
+@dataclass(frozen=True, slots=True)
 class PhotoPage:
     """One photo, from edge to edge."""
 
@@ -262,6 +328,8 @@ type Page = (
     | RadarPage
     | OverheadPage
     | RainPage
+    | ClockPage
+    | WeatherPage
     | PhotoPage
 )
 

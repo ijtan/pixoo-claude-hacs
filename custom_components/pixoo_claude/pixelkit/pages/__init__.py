@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ..canvas import Canvas
 from ..model import (
+    ClockPage,
     JobPage,
     MessagePage,
     OverheadPage,
@@ -14,9 +15,21 @@ from ..model import (
     SensorPage,
     Style,
     UsagePage,
+    WeatherPage,
 )
 from ..theme import get_theme
-from . import job, message, overhead, photo, radar, rain, sensors, usage
+from . import (
+    clock,
+    job,
+    message,
+    overhead,
+    photo,
+    radar,
+    rain,
+    sensors,
+    usage,
+    weather,
+)
 from .chrome import draw_dots
 
 __all__ = ["compose", "count_frames"]
@@ -44,6 +57,10 @@ def compose(page: Page, style: Style, phase: int | None = None) -> Canvas:
             return canvas
         case RainPage():
             rain.draw(canvas, page, style, theme, phase)
+        case ClockPage():
+            clock.draw(canvas, page, theme)
+        case WeatherPage():
+            weather.draw(canvas, page, theme)
         case PhotoPage():
             # Edge to edge. A line along the bottom would look like a fault in it.
             photo.draw(canvas, page)
@@ -69,5 +86,5 @@ def count_frames(page: Page) -> int:
             return overhead.frames(page)
         case RainPage():
             return rain.frames(page)
-        case PhotoPage():
+        case ClockPage() | WeatherPage() | PhotoPage():
             return 0

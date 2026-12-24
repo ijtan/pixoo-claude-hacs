@@ -3,7 +3,7 @@
 [Back to the README](../README.md)
 
 - [Sensors](#sensors) and their [alerts](#alerts)
-- [Pages](#pages), such as [flights](#flights)
+- [Pages](#pages), such as [flights](#flights) and [rain](#rain)
 - [Options](#options)
 - [Entities](#entities)
 
@@ -50,6 +50,7 @@ Pages are optional: sensors without a page of their own share automatic pages. C
 | **Usage limits** | Up to four percentages that reset, such as a data plan |
 | **Something that finishes** | A print, a wash or a dishwasher run. It appears while the job runs and shows when it is done |
 | **Flights** | A radar while aircraft are near, and the one that flies over you |
+| **Rain** | When rain or snow starts or stops. Hidden while it stays dry |
 
 Under **When and how long**, every page can have its own time on screen. It can also be hidden unless an entity is in a certain state.
 
@@ -105,6 +106,28 @@ Distances follow the unit system of Home Assistant.
 Between two updates aircraft are moved along their last heading, so the moment overhead is a prediction. It can be some seconds off, more so when the aircraft turns. One without a new position for 90 seconds is no longer shown.
 
 **Only show when this entity**, under **When and how long**, hides the radar and also keeps aircraft from taking over.
+
+### Rain
+
+![Three panels: heavy rain with thunder from 18:00, rain that stops at 18:00, and rain tomorrow at 7:00](images/rain.png)
+
+This page appears when rain or snow is coming and is hidden while it stays dry. It works with any weather entity that has a forecast, such as the one from Met.no.
+
+- **The large time** is when it starts. While it rains, it is when it stops. If that is not today, the page also names the day and the time has another colour.
+- **Below it** is how much falls until it stops, or the chance if the forecast has no amounts. **Light**, **heavy** and **thunder** are named too.
+- **The bars** are the hours to come, starting with this one. Amber is heavy rain or thunder, pale is snow, and the dotted line is midnight.
+
+| Setting | Default | What it does |
+|---|---|---|
+| **Weather** | An entity with an hourly forecast, if there is one | Where the forecast comes from |
+| **Look ahead** | 12 h | The page appears when rain starts within this time |
+| **Counts as rain from** | 0.3 mm (0.01 in) | In one hour. Drizzle of 0.1 mm does not show the page |
+
+An amount with a chance below 30 % does not count. If the forecast has no amounts, a chance of 50 % counts.
+
+With an hourly forecast the page can tell the time. If there is only a forecast for whole days or for day and night, it says **today**, **tonight** or **tomorrow**, and a day counts from 1 mm.
+
+The forecast is read again every 10 minutes. If the weather entity goes away, the last one is used for up to 6 hours. The [action](automations.md) **Show page** also works in dry weather. Then the page says how long it stays dry.
 
 ## Options
 

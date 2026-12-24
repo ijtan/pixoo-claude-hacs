@@ -32,6 +32,10 @@ Look at the sensor **Current in area** of Flightradar24 in Home Assistant.
 - **It says 0**: the area is small or the sky is empty. See [Flights](guide.md#flights) for a wide area. Its switch **Area tracking** must be on. Flightradar24 may also be refusing requests for a while, which is in the log.
 - **It counts aircraft, but none takes over**: only those that pass within 1 km do, and at most one every 2 minutes. You can change the distance on the page.
 
+## The rain page does not appear
+
+It is hidden while it stays dry. Use the [action](automations.md) **Show page** to see it now. If that says there is nothing to show, the weather entity has no forecast at the moment. If the page says it stays dry while your weather app does not, lower **Counts as rain from** or look further ahead. See [Rain](guide.md#rain).
+
 ## Report a problem
 
-[Open an issue](https://github.com/ijtan/pixoo-claude-hacs/issues/new/choose) and attach the diagnostics from the menu of the integration. They do not contain your address or names of sensors, but do contain entity ids. Aircraft and their positions are left out, because they would tell where you live.
+[Open an issue](https://github.com/ijtan/pixoo-claude-hacs/issues/new/choose) and attach the diagnostics from the menu of the integration. They do not contain your address or names of sensors, but do contain entity ids. Aircraft and their positions are left out, because they would tell where you live. So is the weather entity of a rain page.

@@ -38,6 +38,14 @@ With no page left, the panel gets its own channel back, once.
 - The radar is looked at again every 10 s while something flies. It is a value update like any other: single pictures, at least 5 s apart, and only when a lamp changes.
 - Positions, bounds and distances tell where somebody lives. They never go into diagnostics or the log, and `pixelkit` gets only distance and direction.
 
+## Rain
+`rain.py` reads forecasts with the action `weather.get_forecasts`, every 10 minutes and as soon as the entity is back. Home Assistant has no other public way to them: the subscription of the frontend hangs on the entity object, which is gone after a reload of the weather integration. Weather integrations keep what they fetched, so asking is cheap.
+- Amounts are kept in millimetres and judged per hour, because some forecasts go on in steps of 3 or 6 hours.
+- Some, such as Met.no, begin with the next hour. The current one comes from the forecast before it, or else from the state of the entity.
+- Hours are counted in UTC and named in local time, so a night with 23 or 25 hours is right.
+- The page changes when an hour begins or the forecast does. It has no countdown, which an hourly forecast could not keep.
+- Weather entities are often named after the town, so their ids are left out of the diagnostics.
+
 ## Tests
 `tests/ha/fakes.py` has a panel that keeps the rules above and shows the flicker when they are broken, and a clock that only moves when told. `tests/pure/` runs with only Pillow.
 
@@ -49,6 +57,7 @@ With no page left, the panel gets its own channel back, once.
 | `JobPage` | something with an end: print, washer, dishwasher |
 | `RadarPage` | aircraft within a range of home, the nearest one named |
 | `OverheadPage` | the one aircraft above the house. Never in the rotation |
+| `RainPage` | when rain or snow starts or stops. Not in the rotation while it stays dry |
 | `MessagePage` | alerts and the `show_message` action |
 
 ## Compatibility

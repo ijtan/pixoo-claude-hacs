@@ -28,6 +28,7 @@
 - **Alerts**: a critical value turns red and takes over the panel for a minute.
 - **Jobs**: the time left of a print, a wash or a dishwasher run.
 - **Flights**: a radar of the aircraft around you, and the one that flies over.
+- **Rain**: when it starts or stops, shown only when rain or snow is near.
 - **Automations**: show a message or a page, turn the page, dim the screen.
 - **Local**: it talks to the panel over your own network. No Divoom account is needed.
 

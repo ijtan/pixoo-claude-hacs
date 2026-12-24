@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from io import BytesIO
+from pathlib import Path
 import struct
+import subprocess
+import sys
 from typing import Any
 import zlib
 
@@ -233,6 +236,106 @@ def test_a_bomb_is_not_opened(side: int) -> None:
     """The size is known before a pixel is read."""
     with pytest.raises(PhotoError):
         shrink(png_that_claims(side, side))
+
+
+def animation_that_claims(side: int) -> bytes:
+    """Three small frames on a canvas that is much larger."""
+    frames = [Image.new("RGB", (16, 16), (50 * n, 0, 0)) for n in range(3)]
+    data = saved(frames[0], "WEBP", save_all=True, append_images=frames[1:])
+    start = data.index(b"VP8X") + 12
+    size = struct.pack("<I", side - 1)[:3] * 2
+    return data[:start] + size + data[start + 6 :]
+
+
+def frame_that_claims(side: int) -> bytes:
+    """A frame that is larger than the animation it is in."""
+    data = saved(Image.new("P", (8, 8)), "GIF")
+    start = data.index(b",") + 5
+    return data[:start] + struct.pack("<HH", side, side) + data[start + 4 :]
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        animation_that_claims(5000),
+        frame_that_claims(8000),
+        saved(Image.new("L", (3000, 2100)), "WEBP", method=0),
+        saved(Image.new("L", (3000, 2800)), "AVIF", speed=10),
+        saved(Image.new("L", (4000, 3100)), "TIFF"),
+    ],
+    ids=["animated webp", "gif frame", "webp", "avif", "tiff"],
+)
+def test_each_format_has_its_limit(data: bytes) -> None:
+    """Some readers need four times the memory of others."""
+    with pytest.raises(PhotoError, match="too many pixels"):
+        shrink(data)
+
+
+MEASURE = """
+import sys
+sys.path.insert(0, sys.argv[1])
+from pixelkit.photo import PhotoError, shrink
+
+def peak():
+    with open("/proc/self/status") as status:
+        return next(int(row.split()[1]) for row in status if row.startswith("VmHWM"))
+
+data = sys.stdin.buffer.read()
+before = peak()
+try:
+    shrink(data)
+except PhotoError:
+    pass
+print((peak() - before) // 1024)
+"""
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads the peak from /proc")
+@pytest.mark.parametrize(
+    "data",
+    [
+        saved(Image.new("RGB", (6000, 4100), RED), compress_level=1),
+        saved(Image.new("RGBA", (6000, 4100), (9, 9, 9, 9)), compress_level=1),
+        saved(Image.new("P", (6000, 4100)), transparency=0),
+        animation_that_claims(2400),
+        animation_that_claims(5000),
+    ],
+    ids=["png", "see-through png", "palette", "animated webp", "refused"],
+)
+def test_a_large_photo_fits_a_small_computer(data: bytes) -> None:
+    """It once took 250 MB, and 480 MB for a file of 246 bytes."""
+    folder = Path(sys.modules["pixelkit"].__file__ or "").parents[1]
+    result = subprocess.run(
+        [sys.executable, "-c", MEASURE, str(folder)],
+        input=data,
+        capture_output=True,
+        check=True,
+    )
+    assert int(result.stdout) < 160
+
+
+@pytest.mark.parametrize("orientation", range(1, 9))
+@pytest.mark.parametrize("size", [(120, 300), (300, 120), (700, 1500)])
+def test_the_same_part_whichever_way_it_is_stored(
+    orientation: int, size: tuple[int, int]
+) -> None:
+    """The cut depends on where the top of the photo is."""
+    image = Image.linear_gradient("L").resize(size).convert("RGB")
+    image.paste(RED, (0, 0, size[0] // 3, size[1] // 4))
+    undo = {
+        2: Image.Transpose.FLIP_LEFT_RIGHT,
+        3: Image.Transpose.ROTATE_180,
+        4: Image.Transpose.FLIP_TOP_BOTTOM,
+        5: Image.Transpose.TRANSPOSE,
+        6: Image.Transpose.ROTATE_90,
+        7: Image.Transpose.TRANSVERSE,
+        8: Image.Transpose.ROTATE_270,
+    }
+    stored = image.transpose(undo[orientation]) if orientation in undo else image
+    exif = Image.Exif()
+    exif[0x0112] = orientation
+    pairs = zip(shrink(saved(stored, exif=exif)), shrink(saved(image)), strict=True)
+    assert max(abs(a - b) for a, b in pairs) <= 3
 
 
 def test_a_large_camera_jpeg_is_read_at_a_part_of_its_size() -> None:

@@ -395,7 +395,7 @@ async def test_overhead_goes_back_to_the_page_it_covered(hass, home, sky):
     assert after[0] == order[turn - 1]
 
 
-@pytest.mark.parametrize("miss", [2.5, 10])
+@pytest.mark.parametrize("miss", [1.4, 10])
 async def test_passing_by_is_not_overhead(hass, home, sky, miss):
     sky.planes = [Plane("ZZ1", -20, miss, 90)]
     await home.set_up(flights(sky))
@@ -455,7 +455,7 @@ async def test_circling_counts_again_after_a_while(hass, home, sky):
 
 
 async def test_two_at_once_shows_the_nearer_one(hass, home, sky):
-    sky.planes = [Plane("ZZ1", -8, 1.5, 90), Plane("ZZ2", 0.3, -8, 0)]
+    sky.planes = [Plane("ZZ1", -8, 0.8, 90), Plane("ZZ2", 0.3, -8, 0)]
     await home.set_up(flights(sky))
     await sky.fly(200)
     assert [number for _, number in sky.overhead_since(0)] == ["ZZ2"]
@@ -671,7 +671,7 @@ async def test_flights_page_flow_and_change(hass, home, sky):
     assert result["data"] == {
         "kind": "flights",
         "entity_id": sky.entity_id,
-        "overhead_km": 2.0,
+        "overhead_km": 1.0,
     }
     await hass.async_block_till_done()
 

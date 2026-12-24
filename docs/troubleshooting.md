@@ -29,8 +29,8 @@ Open the sensor or page it names and pick another entity. The message goes away 
 
 Look at the sensor **Current in area** of Flightradar24 in Home Assistant.
 
-- **It says 0**: the area is small or the sky is empty. See [Flights](guide.md#flights) for a wide area. Flightradar24 may also be refusing requests for a while, which is in the log.
-- **It counts aircraft, but none takes over**: only those that pass within 2 km do, and at most one every 2 minutes. You can change the distance on the page.
+- **It says 0**: the area is small or the sky is empty. See [Flights](guide.md#flights) for a wide area. Its switch **Area tracking** must be on. Flightradar24 may also be refusing requests for a while, which is in the log.
+- **It counts aircraft, but none takes over**: only those that pass within 1 km do, and at most one every 2 minutes. You can change the distance on the page.
 
 ## Report a problem
 

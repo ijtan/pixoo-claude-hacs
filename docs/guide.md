@@ -84,7 +84,7 @@ Under **Details** you can add an icon, an extra line such as the name of the pri
 This page needs the [Flightradar24](https://github.com/AlexandrErohin/home-assistant-flightradar24) integration. It has two parts:
 
 - **The radar** is one of your pages while at least one aircraft is in the air within range. Your home is in the middle. The nearest aircraft is drawn larger, with its route, flight number and distance below. The green number is how many there are.
-- **An aircraft overhead** takes over the panel while it passes, for 10 to 30 seconds, once. Then your pages go on. A critical alert, a message or a page you asked for goes first. There are at least 2 minutes between two aircraft, so a busy airport does not own the panel. The same aircraft counts again after it was gone for 10 minutes. Nothing is shown later that passed while the screen was off.
+- **An aircraft overhead** takes over the panel while it passes, for up to 30 seconds, once. Then your pages go on. A critical alert, a message or a page you asked for goes first. There are at least 2 minutes between two aircraft, so a busy airport does not own the panel. The same aircraft counts again after it was gone for 10 minutes. Nothing is shown later that passed while the screen was off.
 
 **Give it a wide area.** Positions arrive every 20 seconds, in which an aircraft flies 2 to 5 km. With an area of 1 km around your home it is gone before anyone knows. If your Flightradar24 area is that small and something else uses it, leave it and add a second one:
 
@@ -97,7 +97,7 @@ This page needs the [Flightradar24](https://github.com/AlexandrErohin/home-assis
 |---|---|---|
 | **Flightradar24 sensor** | The widest area | Its sensor **Current in area** |
 | **Radar range** | The whole area | From your home to the outer ring |
-| **Overhead means within** | 2 km (1.2 mi) | How close it must pass, measured along the ground. 0 switches this part off |
+| **Overhead means within** | 1 km (0.6 mi) | How close it must pass, measured along the ground. With more, one far to the side may be shown instead of the one above you. 0 switches this part off |
 
 Distances follow the unit system of Home Assistant. Altitudes are in feet, as in aviation.
 

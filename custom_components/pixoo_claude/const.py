@@ -111,7 +111,7 @@ KIND_FLIGHTS: Final = "flights"
 
 MAX_PER_PAGE: Final = 4
 DEFAULT_DONE_MINUTES: Final = 10
-DEFAULT_OVERHEAD_KM: Final = 2.0
+DEFAULT_OVERHEAD_KM: Final = 1.0
 
 # Usage pages
 MILESTONES: Final = (50, 75, 90, 100)

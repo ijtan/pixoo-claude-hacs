@@ -3,7 +3,7 @@
 [Back to the README](../README.md)
 
 - [Sensors](#sensors) and their [alerts](#alerts)
-- [Pages](#pages), such as [flights](#flights), [rain](#rain) and [photos](#photos)
+- [Pages](#pages), such as [flights](#flights), [rain](#rain), [photos](#photos), the [clock](#clock) and the [weather](#weather)
 - [Options](#options)
 - [Entities](#entities)
 
@@ -52,6 +52,8 @@ Pages are optional: sensors without a page of their own share automatic pages. C
 | **Flights** | A radar while aircraft are near, and the one that flies over you |
 | **Rain** | When rain or snow starts or stops. Hidden while it stays dry |
 | **Photos** | An album or folder, a different photo each time |
+| **Clock** | The time, large, with the date |
+| **Weather** | The weather now, tonight and tomorrow |
 
 Under **When and how long**, every page can have its own time on screen. It can also be hidden unless an entity is in a certain state.
 
@@ -159,6 +161,43 @@ Usage pages and sensors nearly always have something to show, so with the second
 > The image entity of the panel always shows the current page, so it shows the photo too. Everybody who can log in to your Home Assistant can open it. If you do not want that, disable the entity.
 
 Nothing about the photos goes into the log, the diagnostics or a repair. Home Assistant only keeps which album you chose. The small versions are kept in memory and are gone after a restart.
+
+### Clock
+
+![Three panels: 16:42 on Wednesday 24, 23:58 on 30 August with 17 degrees outside, and 12:48 PM on December 24](images/clock.png)
+
+The time is as large as the panel allows, with the date below it. The line at the bottom is the day, from midnight to midnight. It is lit while the sun is up at your home, and the dot is now: yellow by day, grey by night. The new time is there within a second after the minute ends.
+
+| Setting | Default | What it does |
+|---|---|---|
+| **Time** | 24 hours | Or 12 hours with AM and PM, which is the default if your country in Home Assistant mostly uses that |
+| **Date** | Weekday and day | `Wed 24`, or `24 Dec`, or `Dec 24` |
+| **Temperature outside** | None | A temperature sensor or a weather entity, shown small in the corner |
+
+Home Assistant keeps the time format in the profile of each user, where the panel cannot see it. That is why the page has its own setting. The small clock in the corner of other pages always counts to 24.
+
+This page always has something to show, so with it the panel never goes back to its own channel, and photos that wait for an idle panel do not appear.
+
+### Weather
+
+![Three panels: partly cloudy at 14 degrees with today, the night and Thursday below, a clear evening with the night, Thursday and Friday, and rain with the highs and lows of three days](images/weather.png)
+
+The upper half is now: the weather and the temperature. The lower half is what comes next, in up to three columns. Orange is the highest temperature, blue the lowest.
+
+- **By day** these are today, the night and tomorrow.
+- **From 18:00** today is over, so it makes way for the night and the next two days.
+- **After midnight** the night stays until 5:00, and today is next to it.
+
+| Setting | Default | What it does |
+|---|---|---|
+| **Weather** | An entity with an hourly forecast, if there is one | Where the weather and the forecast come from |
+| **Your own thermometer** | None | A sensor outside. It replaces the temperature now, but not the forecast |
+
+It works with every weather entity. Hourly forecasts and forecasts for day and night tell how cold the night gets. If there is only a forecast for whole days, the columns are the next days, each with its highest and lowest temperature. Without a forecast the page shows the weather now, also in words.
+
+A column shows rain when at least a quarter of that time is wet, and otherwise the weather of most hours. When it starts and how much falls is on the [rain](#rain) page. Temperatures have the unit of the weather entity.
+
+If the weather entity goes away, the last forecast is used for up to 6 hours. After that the page is hidden until the entity is back.
 
 ## Options
 

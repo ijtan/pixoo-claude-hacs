@@ -52,4 +52,4 @@ It was deleted, moved or renamed, or it could not be opened for a day. Open the 
 
 ## Report a problem
 
-[Open an issue](https://github.com/ijtan/pixoo-claude-hacs/issues/new/choose) and attach the diagnostics from the menu of the integration. They do not contain your address or names of sensors, but do contain entity ids. Aircraft and their positions are left out, because they would tell where you live. So is the weather entity of a rain page. Of photos there are only numbers, such as how many were found.
+[Open an issue](https://github.com/ijtan/pixoo-claude-hacs/issues/new/choose) and attach the diagnostics from the menu of the integration. They do not contain your address or names of sensors, but do contain entity ids. Aircraft and their positions are left out, because they would tell where you live. So are weather entities, which are often named after the town. Of photos there are only numbers, such as how many were found.

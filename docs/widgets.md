@@ -57,6 +57,8 @@ picture.still.save("office.png")   # a 64x64 Pillow image; picture.burst has the
 | `radar` | Aircraft within a range of home. The nearest is drawn as a small aircraft and named. In a crowd the dots shrink and lose their tails |
 | `overhead` | One aircraft: its route, the way it flies, type and altitude. Without a route its name takes that place |
 | `rain` | When rain or snow starts or stops, how much, and a bar for each hour. The time is the largest thing |
+| `clock` | The time in the largest digits there are, the date, and the day as a line with the sun on it |
+| `weather` | The weather now, and up to three days or nights to come. Without those it is written out |
 | `photo` | A photo from edge to edge, with nothing on it. It is cut to a square, made small in linear light, and gets a little more contrast, colour and edge |
 | `message` | An alert or a note. Sizes shrink, then the picture goes, before any word is lost |
 
@@ -173,6 +175,8 @@ Pages and style:
 | `radar` | `title` (not drawn), `flights`, `reach` (home to the outer ring), `unit` |
 | `overhead` | `title` (not drawn), `flight`, `home` (code of the local airport, drawn quieter), `altitude_unit` (`ft` or `m`) |
 | `rain` | `title` (not drawn), `kind` (`rain`, `sleet`, `snow`, `hail`, `thunder`, or none when dry), `now` (then `time` is the end), `time` and `day` as text, `amount`, `unit`, `chance`, `heavy` (`null` is ordinary, false is light), `thunder`, `hours`, `dry_hours` |
+| `clock` | `title` (not drawn), `time`, `half` (`AM` or `PM`) and `date` as text, `passed` (how much of the day is over, 0 to 1), `light` (when the sun is up, as pairs of such parts), `temperature` |
+| `weather` | `title` (not drawn), `sky` (a condition of Home Assistant, such as `partlycloudy`), `night`, `temperature`, `ahead`: up to three of `label`, `sky`, `night`, `high`, `low` |
 | `photo` | `title` (not drawn), `picture`: the path of an image, from the folder of the JSON file. From Python it is the result of `photo.shrink` |
 | `message` | `title`, `text`, `icon`, `severity` |
 | `style` | `theme`, `clock` (text), `show_remaining`, `animate`, `show_dots` with `page_index` and `page_count` (a line along the bottom that shows which page this is) |

@@ -34,6 +34,8 @@ STRIPS = {
     "jobs": ("job-starting", "job-printing-temps", "job-done"),
     "flights": ("flights-radar", "flights-radar-busy", "flights-overhead"),
     "rain": ("rain-heavy", "rain-until", "rain-tomorrow"),
+    "clock": ("clock", "clock-night", "clock-12-hours"),
+    "weather": ("weather-day", "weather-evening", "weather-days"),
     "photos": ("photo-lake", "photo-cat", "photo-night"),
     "messages": ("message-info", "message-word", "message-alert"),
 }

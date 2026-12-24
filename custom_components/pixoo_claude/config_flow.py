@@ -136,6 +136,7 @@ from .photos import (
     CONTENT_ID,
     IMAGE_ENTITIES,
     AwayError,
+    async_can_load,
     async_find_parent,
     async_has_albums,
     async_look,
@@ -1026,7 +1027,9 @@ class PageFlow(ConfigSubentryFlow):
             look = await async_look(self.hass, media_id, None)
         except AwayError:
             return "album_away"
-        return None if look.items else "no_pictures"
+        if not look.items:
+            return "no_pictures"
+        return None if await async_can_load(self.hass, look) else "photos_away"
 
     def _page_form(
         self,

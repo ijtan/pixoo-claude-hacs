@@ -50,8 +50,8 @@ With no page left, photos that wait for that moment are shown. Without those, th
 `photos.py` reads any folder of Home Assistant's media sources. `pixelkit/photo.py` turns a file into 64x64 pixels.
 - The display never waits for a photo. One background task keeps two ready. When none came in time, the photo of longest ago is shown again. Of each photo only the 64x64 pixels are kept, and at most 14 of them.
 - The photo changes when another page comes on the panel. When no other page takes the next turn, it changes after its time on screen.
-- The thumbnail of the source is used first, and the file only when there is none or it is too small. At most 30 MB are read, and 25 million pixels unpacked. The size is known before anything is unpacked, and large JPEG files are read at a part of their size.
-- Immich answers "empty" for most errors. So an album counts as gone only when the folder around it lists others, and as empty only when it is so twice.
+- The thumbnail of the source is used first, and the file only when there is none or it is too small. At most 30 MB are read. The size is known before anything is unpacked, for an animation that of its whole canvas, and each format has its own limit, because the readers of WebP and AVIF hold several copies. A photo takes 100 MB for a moment, and 150 MB at the very worst. Large JPEG files are read at a part of their size, and all others are made small in strips.
+- Immich answers "empty" for most errors. So an album counts as gone only when the folder around it lists others, and as empty only when it is so twice. Browsing stays inside Home Assistant while photos come through its own address, so the form loads one before it accepts an album.
 - Photos are private. Errors of other code are logged by their type only, because their text may hold a name, a path or a link. The album is left out of diagnostics.
 - Averages are made in linear light, or the lights of a night scene vanish. No dithering: the panel takes full colours, so it would only add noise.
 

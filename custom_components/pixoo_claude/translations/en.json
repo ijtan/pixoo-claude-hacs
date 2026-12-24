@@ -474,7 +474,8 @@
         "pick_state": "Pick at least one state.",
         "no_forecast": "This entity has no forecast. Pick another one.",
         "no_pictures": "There are no photos right here. Open an album or folder until you see the photos, then choose it. Videos, HEIC files in your own folders and image entities do not count.",
-        "album_away": "This album cannot be read now. Check that its server is running and that you can open the album under Media."
+        "album_away": "This album cannot be read now. Check that its server is running and that you can open the album under Media.",
+        "photos_away": "The album opens, but its photos do not load. Home Assistant fetches them through its own address. Check the local address under Settings > System > Network. If it starts with https, its certificate must be valid for that address."
       },
       "abort": {
         "no_sensors": "Add a sensor first, then put it on a page.",
@@ -530,8 +531,8 @@
       "description": "The levels of {title} on {panel} were set in `{old}`, but `{entity_id}` now reports `{new}`. These cannot be converted, so the numbers are compared as they are and the alert may be wrong.\n\nOpen the integration, choose {title}, check the levels and submit."
     },
     "album_missing": {
-      "title": "The album of {title} on {panel} cannot be found",
-      "description": "Home Assistant cannot find or open the album or folder that {title} shows on {panel}. It may have been deleted, moved or renamed.\n\nOpen the integration, choose {title} and pick another album, or delete the page there. This message goes away by itself when the album is back."
+      "title": "The photos of {title} on {panel} cannot be found",
+      "description": "Home Assistant cannot find or open the album or folder that {title} shows on {panel}, or its photos did not load for a day. It may have been deleted, moved or renamed.\n\nIf you can open the album under Media, check the local address of Home Assistant under Settings > System > Network. Otherwise open the integration, choose {title} and pick another album, or delete the page there. This message goes away by itself when the photos are back."
     }
   },
   "services": {

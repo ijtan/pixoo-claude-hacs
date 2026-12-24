@@ -58,10 +58,15 @@ STOCK = 2
 KEPT = 12
 """Photos that are kept after their turn, for when the server is away. 12 kB each."""
 MOST_PHOTOS = 5000
-"""Of a larger album this many are drawn by lot, each time it is read."""
+"""Of a larger album this many are drawn by lot, each time it is read. Those that had
+their turn stay among them, so that all get one in the end."""
 MOST_BYTES = 30_000_000
 BROWSE_TIMEOUT = 60.0
 PHOTO_TIMEOUT = 20.0
+
+TRIAL_TIMEOUT = 20.0
+TRIALS = 3
+"""Photos that are tried when an album is chosen."""
 
 LIST_AGE = 1800.0
 """Seconds until the album is read again, for photos that came or went."""
@@ -168,8 +173,6 @@ async def async_look(hass: HomeAssistant, album: str, parent: str | None) -> Loo
         if children and not items:
             return Look()
     if items:
-        if len(items) > MOST_PHOTOS:
-            items = random.sample(items, MOST_PHOTOS)
         return Look(tuple(items))
     if parent is not None:
         around = await _async_browse(hass, parent)
@@ -218,6 +221,27 @@ async def async_has_albums(hass: HomeAssistant) -> bool:
                 return True
     except AwayError:
         return True  # nobody knows, so let the user look
+    return False
+
+
+async def async_can_load(hass: HomeAssistant, look: Look) -> bool:
+    """Return False if the photos of an album that opens do not arrive.
+
+    Browsing goes on inside Home Assistant, but many photos are fetched through its
+    own address, which may be missing or have a certificate that nobody trusts.
+    """
+    try:
+        async with asyncio.timeout(TRIAL_TIMEOUT):
+            for item in random.sample(look.items, min(TRIALS, len(look.items))):
+                try:
+                    await async_picture(hass, item)
+                except AwayError:
+                    continue  # one may have been deleted just now
+                except PhotoError:
+                    pass  # it did arrive
+                return True
+    except TimeoutError:
+        pass
     return False
 
 
@@ -435,6 +459,8 @@ class PhotoSource:
         if self._failures > 1:
             _LOGGER.info("A photos page gets photos again")
         self._failures = 0
+        self._away_since = None
+        self._set_missing(False)
 
     def _set_missing(self, missing: bool) -> None:
         if missing != self.missing:
@@ -449,11 +475,13 @@ class PhotoSource:
             if self._now() >= self._list_due and not await self._async_read_album():
                 return
             if (item := self._pick()) is None:
+                self._came_through()  # there are photos, but none can be read
                 self._retry_at = self._list_due
                 return
             if (tried := tried + 1) > TRIES:
                 if reason is not None:
                     raise reason
+                self._came_through()
                 self._retry_at = self._now() + RETRY_FIRST
                 return
             try:
@@ -480,14 +508,16 @@ class PhotoSource:
         """Read the list again. Return True if there is something in it."""
         look = await async_look(self._hass, self._album, self._parent)
         now = self._now()
-        self._away_since = None
-        self._set_missing(look.gone)
-        self._items = look.items
         if look.items:
+            # That the album opens does not mean that its photos arrive.
             self._empty = 0
             self._list_due = now + LIST_AGE
             self._stock.keep_only({item.media_id for item in look.items})
+            self._items = self._drawn(look.items)
             return True
+        self._items = ()
+        self._away_since = None
+        self._set_missing(look.gone)
         # Some sources call an album empty while their server is away. Only when it
         # is still so the next time, the photos go.
         self._empty += 1
@@ -495,6 +525,16 @@ class PhotoSource:
             self._stock.forget()
         self._list_due = self._retry_at = now + EMPTY_WAIT
         return False
+
+    def _drawn(self, items: tuple[Item, ...]) -> tuple[Item, ...]:
+        """Return as many photos of a large album as are kept in mind."""
+        if len(items) <= MOST_PHOTOS:
+            return items
+        seen = self._stock.seen
+        known = [item for item in items if item.media_id in seen][-MOST_PHOTOS:]
+        new = [item for item in items if item.media_id not in seen]
+        room = min(len(new), MOST_PHOTOS - len(known))
+        return (*known, *random.sample(new, room))
 
     def _pick(self) -> Item | None:
         """Draw a photo by lot. Each has a turn before one comes again."""

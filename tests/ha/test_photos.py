@@ -503,6 +503,29 @@ async def test_photos_come_and_go(hass, home, gallery):
     assert set(shown(home, gallery, start)) == {1, 3, 4}
 
 
+async def test_a_large_folder_is_read_again(hass, home, gallery):
+    """The lot is drawn again, but what had its turn or is ready stays."""
+    gallery.add(*range(30))
+    with patch.object(module, "MOST_PHOTOS", 10):
+        await home.set_up(album(dwell=100), **STILL)
+        await watch(home, 600, every=10)
+        (source,) = sources(home)
+        found = shown(home, gallery)
+        assert len(source._items) == 10
+        stock = source._stock
+        ready, seen = [p.media_id for p in stock.ready], list(stock.seen)
+        assert ready
+        source._list_due = 0
+        assert await source._async_read_album()
+        assert [p.media_id for p in stock.ready] == ready
+        assert list(stock.seen) == seen
+        assert len(source._items) == 10
+        await watch(home, 8 * module.LIST_AGE, every=50)
+        found = shown(home, gallery)
+    assert len(set(found[:9])) == 9
+    assert len(set(found)) > 15, "the others get a turn too"
+
+
 async def test_an_empty_album_waits_for_photos(hass, home, gallery):
     await home.set_up(album(), sensor("sensor.a"))
     await watch(home, 60)
@@ -565,6 +588,24 @@ async def test_a_source_that_is_away_for_a_day(hass, home, gallery):
     await fire(hass, home, 130)
     (issue,) = ir.async_get(hass).issues.values()
     assert issue.translation_key == "album_missing"
+
+
+async def test_photos_that_never_arrive_become_a_repair(hass, home, gallery):
+    """The album opens, but the address of Home Assistant does not work."""
+    gallery.add(*range(20))
+    files, gallery.files = gallery.files, {}
+    await home.set_up(album(), sensor("sensor.a"))
+    await watch(home, 80000, every=900)
+    await fire(hass, home, 130)
+    assert not ir.async_get(hass).issues
+    await watch(home, 10000, every=900)
+    await fire(hass, home, 130)
+    (issue,) = ir.async_get(hass).issues.values()
+    assert issue.translation_key == "album_missing"
+    gallery.files = files
+    await watch(home, 1000, every=20)
+    assert shown(home, gallery)
+    assert not ir.async_get(hass).issues
 
 
 # Reload, entities and privacy
@@ -771,6 +812,57 @@ async def test_errors_can_be_corrected(hass, home, gallery, media_id, away, erro
     result = await step(hass, flow, {**filled, "album": choice()})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
+
+
+@pytest.mark.parametrize("trouble", ["no address", "no answer", "too slow", "gone"])
+async def test_an_album_whose_photos_do_not_arrive(hass, home, gallery, trouble):
+    """It opens all the same, so only a try can tell."""
+    gallery.add(*range(5))
+    await home.set_up()
+    flow = await open_form(hass, home)
+    filled = {
+        "title": "Photos",
+        "album": choice(),
+        "photos_when": "in_turn",
+        "when": {},
+    }
+    real, files = gallery.get, gallery.files
+
+    class Broken(Answer):
+        async def __aenter__(self):
+            if trouble == "too slow":
+                await asyncio.sleep(3600)
+            raise ConnectionError(f"bad certificate of {self.url}")
+
+    if trouble == "no address":
+        # Immich hands out both sizes through Home Assistant.
+        media = PlayMedia("/fake/any/full", "image/png")
+        gallery.async_resolve_media = AsyncMock(return_value=media)
+        hass.config.internal_url = None
+        hass.config.api = None
+    elif trouble == "gone":
+        gallery.files = {}
+    else:
+        gallery.get = lambda url: Broken(gallery, url)
+    asking = asyncio.ensure_future(step(hass, flow, filled))
+    if trouble == "too slow":
+        await home.wait(module.TRIAL_TIMEOUT + 1)
+    flow = await asking
+    assert flow["errors"] == {"album": "photos_away"}
+    gallery.get, gallery.files = real, files
+    hass.config.internal_url = "http://ha.example:8123"
+    result = await step(hass, flow, filled)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+
+
+async def test_one_photo_that_is_gone_does_not_matter(hass, home, gallery):
+    gallery.add(1, 2, 3)
+    del gallery.files[f"{SECRET}-1"], gallery.files[f"{SECRET}-2"]
+    look = await module.async_look(hass, ALBUM, None)
+    assert await module.async_can_load(hass, look)
+    gallery.files[f"{SECRET}-3"] = b"no picture"
+    assert await module.async_can_load(hass, look), "it did arrive"
 
 
 async def test_an_album_found_by_searching_has_no_known_folder(hass, home, gallery):

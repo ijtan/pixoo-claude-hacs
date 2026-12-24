@@ -134,7 +134,7 @@ The forecast is read again every 10 minutes. If the weather entity goes away, th
 
 ![Three panels with drawn pictures: a boat on a lake at sunset, a ginger cat, and a house in the snow at night](images/photos.png)
 
-This page shows one photo at a time, from edge to edge, without a clock or words. Each time the page comes round there is another one. Every photo has its turn before one comes again. When photos are all there is to show, they follow each other.
+This page shows one photo at a time, from edge to edge, without a clock or words. Each time the page comes round there is another one. Every photo has its turn before one comes again, up to 2000 photos in an Immich album and 5000 in a folder. Home Assistant hands out no more than 2000 of an album. From a larger folder photos are drawn by lot. When photos are all there is to show, they follow each other.
 
 1. Photos come from the media sources of Home Assistant. For [Immich](https://www.home-assistant.io/integrations/immich/), set up its integration. For photos of your own, put them in the [media folder](https://www.home-assistant.io/more-info/local-media/setup-media/).
 2. On the page of your panel, choose **Add page**, then **Photos**.
@@ -149,9 +149,9 @@ Usage pages and sensors nearly always have something to show, so with the second
 
 **What works best.** The panel has 64x64 lamps. A face, a pet, or one thing on a calm background is easy to recognise. Groups and screenshots are not. Photos are cut to a square: the middle of a wide one, and the upper part of a tall one.
 
-**What can be read.** JPEG, PNG, WebP, AVIF, GIF, BMP and TIFF files up to 30 MB. Of moving pictures only the first one is shown, and videos are left out. HEIC photos of a phone work from Immich, but not from a folder.
+**What can be read.** JPEG, PNG, WebP, AVIF, GIF, BMP and TIFF files up to 30 MB and 25 megapixels, or less for TIFF (12), AVIF (8) and WebP (6), which need more memory. Larger JPEG files mostly work too. Of moving pictures only the first one is shown, and videos are left out. HEIC photos of a phone work from Immich, but not from a folder.
 
-**When something changes.** New and deleted photos are noticed within about half an hour. While the server is away, the last photos go round again. If the album is gone, a repair says so.
+**When something changes.** New and deleted photos are noticed within about half an hour. While the server is away, the last photos go round again. If the album is gone or no photo loads for a day, a repair says so.
 
 > [!IMPORTANT]
 > Everybody who can see the panel sees these photos. Make an album for it, and do not choose your favourites or a person without a thought.

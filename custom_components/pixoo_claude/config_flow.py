@@ -7,6 +7,10 @@ from typing import Any
 
 import probatio as vol
 
+from homeassistant.components.sensor.const import (
+    DOMAIN as SENSOR_DOMAIN,
+    SensorDeviceClass,
+)
 from homeassistant.components.weather.const import DOMAIN as WEATHER_DOMAIN
 from homeassistant.config_entries import (
     SOURCE_RECONFIGURE,
@@ -42,6 +46,7 @@ from homeassistant.helpers.selector import (
 from homeassistant.util.unit_conversion import DistanceConverter
 
 from .client import PixooClient, PixooError
+from .clock import usual_time_format
 from .const import (
     ALTITUDE_AUTO,
     ALTITUDE_UNITS,
@@ -63,6 +68,7 @@ from .const import (
     CONF_COUNTS_LEFT,
     CONF_CRITICAL,
     CONF_DANCE,
+    CONF_DATE_FORMAT,
     CONF_DETAIL_ENTITY,
     CONF_DIRECTION,
     CONF_DONE_MINUTES,
@@ -100,14 +106,19 @@ from .const import (
     CONF_SHOW_ENTITY,
     CONF_SHOW_STATES,
     CONF_STATE_ENTITY,
+    CONF_TEMPERATURE_ENTITY,
     CONF_THEME,
     CONF_THRESHOLD,
+    CONF_TIME_FORMAT,
     CONF_TITLE,
     CONF_UNIT,
     CONF_VALUE_TYPE,
     CONF_WARN,
     CONF_WIDGET,
     CONF_ZERO_IS_OFF,
+    DATE_DAY_MONTH,
+    DATE_MONTH_DAY,
+    DATE_WEEKDAY,
     DEFAULT_AHEAD_HOURS,
     DEFAULT_DONE_MINUTES,
     DEFAULT_HISTORY_HOURS,
@@ -116,18 +127,22 @@ from .const import (
     DEFAULT_OVERHEAD_KM,
     DOMAIN,
     HIGH_IS_BAD,
+    KIND_CLOCK,
     KIND_FLIGHTS,
     KIND_JOB,
     KIND_PHOTOS,
     KIND_RAIN,
     KIND_SENSORS,
     KIND_USAGE,
+    KIND_WEATHER,
     LOW_IS_BAD,
     MAX_PER_PAGE,
     PHOTOS_IN_TURN,
     PHOTOS_WHEN_IDLE,
     SUBENTRY_PAGE,
     SUBENTRY_SENSOR,
+    TIME_12,
+    TIME_24,
     VALUE_TYPE_PERCENTAGE,
     VALUE_TYPE_RAW,
 )
@@ -623,6 +638,15 @@ FLIGHT_DISTANCES = {FIELD_RADAR: CONF_RADAR_KM, FIELD_OVERHEAD: CONF_OVERHEAD_KM
 """Fields in the user's unit, and where they are kept in kilometres."""
 FIELD_LEAST = "least_rain"
 
+WEATHER_CHOICE = EntitySelector(
+    EntitySelectorConfig(
+        filter=EntityWithDeviceFilterSelectorConfig(domain=WEATHER_DOMAIN)
+    )
+)
+THERMOMETER = EntityWithDeviceFilterSelectorConfig(
+    domain=SENSOR_DOMAIN, device_class=SensorDeviceClass.TEMPERATURE
+)
+
 
 def _from_km(kilometres: float, unit: str) -> float:
     return DistanceConverter.convert(kilometres, UnitOfLength.KILOMETERS, unit)
@@ -648,6 +672,8 @@ class PageFlow(ConfigSubentryFlow):
                 KIND_FLIGHTS,
                 KIND_RAIN,
                 KIND_PHOTOS,
+                KIND_CLOCK,
+                KIND_WEATHER,
             ],
         )
 
@@ -663,6 +689,8 @@ class PageFlow(ConfigSubentryFlow):
             KIND_FLIGHTS: self.async_step_flights,
             KIND_RAIN: self.async_step_rain,
             KIND_PHOTOS: self.async_step_photos,
+            KIND_CLOCK: self.async_step_clock,
+            KIND_WEATHER: self.async_step_weather,
         }
         step = steps.get(self._data.get(CONF_KIND, ""), self.async_step_sensors)
         return await step()
@@ -932,13 +960,7 @@ class PageFlow(ConfigSubentryFlow):
         schema = vol.Schema(
             {
                 vol.Required(CONF_TITLE): TextSelector(),
-                vol.Required(CONF_ENTITY_ID): EntitySelector(
-                    EntitySelectorConfig(
-                        filter=EntityWithDeviceFilterSelectorConfig(
-                            domain=WEATHER_DOMAIN
-                        )
-                    )
-                ),
+                vol.Required(CONF_ENTITY_ID): WEATHER_CHOICE,
                 vol.Required(CONF_AHEAD_HOURS, default=DEFAULT_AHEAD_HOURS): _number(
                     1, 48, "h"
                 ),
@@ -974,6 +996,70 @@ class PageFlow(ConfigSubentryFlow):
                 )
                 return await self._continue(KIND_RAIN, shown)
         return self._page_form(KIND_RAIN, schema, _in_sections(schema, shown), errors)
+
+    async def async_step_clock(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Choose how to write the time and the date."""
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_TITLE): TextSelector(),
+                vol.Required(
+                    CONF_TIME_FORMAT, default=usual_time_format(self.hass)
+                ): _choice([TIME_24, TIME_12], "time_format"),
+                vol.Required(CONF_DATE_FORMAT, default=DATE_WEEKDAY): _choice(
+                    [DATE_WEEKDAY, DATE_DAY_MONTH, DATE_MONTH_DAY], "date_format"
+                ),
+                vol.Optional(CONF_TEMPERATURE_ENTITY): EntitySelector(
+                    EntitySelectorConfig(
+                        filter=[
+                            THERMOMETER,
+                            EntityWithDeviceFilterSelectorConfig(domain=WEATHER_DOMAIN),
+                        ]
+                    )
+                ),
+                vol.Required(SECTION_WHEN): section(
+                    vol.Schema(WHEN_SECTION), {"collapsed": True}
+                ),
+            }
+        )
+        errors: dict[str, str] = {}
+        shown = {CONF_TITLE: "Clock", **self._data}
+        if user_input is not None:
+            shown = _flat(user_input)
+            if CONF_TITLE in shown:
+                return await self._continue(KIND_CLOCK, shown)
+            errors[CONF_TITLE] = "title_needed"
+        return self._page_form(KIND_CLOCK, schema, _in_sections(schema, shown), errors)
+
+    async def async_step_weather(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Pick the weather entity, and a thermometer of one's own."""
+        if (suggested := self._weather_entity()) is None:
+            return self.async_abort(reason="no_weather")
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_TITLE): TextSelector(),
+                vol.Required(CONF_ENTITY_ID): WEATHER_CHOICE,
+                vol.Optional(CONF_TEMPERATURE_ENTITY): EntitySelector(
+                    EntitySelectorConfig(filter=THERMOMETER)
+                ),
+                vol.Required(SECTION_WHEN): section(
+                    vol.Schema(WHEN_SECTION), {"collapsed": True}
+                ),
+            }
+        )
+        errors: dict[str, str] = {}
+        shown = {CONF_TITLE: "Weather", CONF_ENTITY_ID: suggested, **self._data}
+        if user_input is not None:
+            shown = _flat(user_input)
+            if CONF_TITLE in shown:
+                return await self._continue(KIND_WEATHER, shown)
+            errors[CONF_TITLE] = "title_needed"
+        return self._page_form(
+            KIND_WEATHER, schema, _in_sections(schema, shown), errors
+        )
 
     async def async_step_photos(
         self, user_input: dict[str, Any] | None = None

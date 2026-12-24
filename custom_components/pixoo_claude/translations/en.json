@@ -200,7 +200,9 @@
             "job": "Something that finishes",
             "flights": "Flights",
             "rain": "Rain",
-            "photos": "Photos"
+            "photos": "Photos",
+            "clock": "Clock",
+            "weather": "Weather"
           },
           "menu_option_descriptions": {
             "sensors": "One to four of your sensors together",
@@ -208,7 +210,9 @@
             "job": "A print, a wash or a dishwasher run",
             "flights": "Aircraft around you, and the one overhead",
             "rain": "When it starts or stops, shown only when rain is near",
-            "photos": "An album, a different photo each time"
+            "photos": "An album, a different photo each time",
+            "clock": "The time, large, with the date",
+            "weather": "Now, tonight and tomorrow"
           }
         },
         "sensors": {
@@ -447,6 +451,62 @@
               },
               "data_description": {
                 "dwell": "For each photo. Leave empty to use the time set for all pages.",
+                "show_entity": "The page is hidden unless this entity is in a state you choose in the next step. Leave empty to always show the page."
+              }
+            }
+          }
+        },
+        "clock": {
+          "title": "Clock page",
+          "description": "Shows the time and the date. The line below is the day from midnight to midnight, lit while the sun is up.",
+          "data": {
+            "title": "Title",
+            "time_format": "Time",
+            "date_format": "Date",
+            "temperature_entity": "Temperature outside"
+          },
+          "data_description": {
+            "title": "For the Show page action. It is not drawn.",
+            "time_format": "The clock in the corner of other pages always counts to 24.",
+            "date_format": "What stands below the time.",
+            "temperature_entity": "Optional. A temperature sensor or a weather entity, shown small in the corner."
+          },
+          "sections": {
+            "when": {
+              "name": "When and how long",
+              "data": {
+                "dwell": "Seconds on screen",
+                "show_entity": "Only show when this entity"
+              },
+              "data_description": {
+                "dwell": "Leave empty to use the time set for all pages.",
+                "show_entity": "The page is hidden unless this entity is in a state you choose in the next step. Leave empty to always show the page."
+              }
+            }
+          }
+        },
+        "weather": {
+          "title": "Weather page",
+          "description": "Shows the weather now and what comes next: today, the night and tomorrow. After 18:00 today makes way for the days to come.",
+          "data": {
+            "title": "Title",
+            "entity_id": "Weather",
+            "temperature_entity": "Your own thermometer"
+          },
+          "data_description": {
+            "title": "For the Show page action. It is not drawn.",
+            "entity_id": "Any weather entity. Without a forecast the page only shows the weather now.",
+            "temperature_entity": "Optional. A temperature sensor outside. It replaces the temperature now, but not the forecast."
+          },
+          "sections": {
+            "when": {
+              "name": "When and how long",
+              "data": {
+                "dwell": "Seconds on screen",
+                "show_entity": "Only show when this entity"
+              },
+              "data_description": {
+                "dwell": "Leave empty to use the time set for all pages.",
                 "show_entity": "The page is hidden unless this entity is in a state you choose in the next step. Leave empty to always show the page."
               }
             }
@@ -723,6 +783,19 @@
       "options": {
         "in_turn": "In turn with the other pages",
         "when_idle": "Only when no other page has something to show"
+      }
+    },
+    "time_format": {
+      "options": {
+        "24": "24 hours (16:30)",
+        "12": "12 hours (4:30 PM)"
+      }
+    },
+    "date_format": {
+      "options": {
+        "weekday": "Weekday and day (Wed 24)",
+        "day_month": "Day and month (24 Dec)",
+        "month_day": "Month and day (Dec 24)"
       }
     }
   }

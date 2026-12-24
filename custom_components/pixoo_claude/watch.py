@@ -12,7 +12,7 @@ from homeassistant.config_entries import (
     ConfigEntryChange,
     ConfigSubentry,
 )
-from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT
+from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT, EVENT_CORE_CONFIG_UPDATE
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.helpers.debounce import Debouncer
@@ -91,6 +91,12 @@ def async_watch(
         ):
             checker.async_check_soon()
 
+    @callback
+    def home_changed(_event: Event[Any]) -> None:
+        # Another time zone or unit system changes what is on the panel.
+        controller.wake()
+
+    entry.async_on_unload(hass.bus.async_listen(EVENT_CORE_CONFIG_UPDATE, home_changed))
     director.on_missing_album(checker.async_check_soon)
     if director.entity_ids:
         entry.async_on_unload(

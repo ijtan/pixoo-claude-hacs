@@ -13,6 +13,7 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
+from .clock import ClockSource
 from .const import (
     CONF_ALERT_COOLDOWN,
     CONF_ALERT_PRIORITY,
@@ -39,11 +40,13 @@ from .const import (
     CONF_SHOW_STATES,
     CONF_THEME,
     DEFAULT_OPTIONS,
+    KIND_CLOCK,
     KIND_FLIGHTS,
     KIND_JOB,
     KIND_PHOTOS,
     KIND_RAIN,
     KIND_USAGE,
+    KIND_WEATHER,
     MAX_PER_PAGE,
     PHOTOS_WHEN_IDLE,
     SUBENTRY_PAGE,
@@ -53,8 +56,10 @@ from .flights import FlightSource
 from .history import HistoryCache
 from .jobs import JobSource
 from .models import PixooConfigEntry, Scene, Slot
+from .outlook import OutlookSource
 from .photos import PhotoSource
 from .pixelkit.model import (
+    ClockPage,
     JobPage,
     Layout,
     MessagePage,
@@ -68,6 +73,7 @@ from .pixelkit.model import (
     Severity,
     Style,
     UsagePage,
+    WeatherPage,
 )
 from .rain import RainSource
 from .sources import Memory, SensorConfig, SensorSource, usable
@@ -195,6 +201,8 @@ class Director:
         self._jobs: dict[str, JobSource] = {}
         self._flights: dict[str, FlightSource] = {}
         self._rain: dict[str, RainSource] = {}
+        self._clocks: dict[str, ClockSource] = {}
+        self._outlooks: dict[str, OutlookSource] = {}
         self._photos: dict[str, PhotoSource] = {}
         self._photo_lock = asyncio.Lock()
         self._pages: list[PageSource] = []
@@ -229,6 +237,12 @@ class Director:
                 if source.entity_id
             }
             | {rain.entity_id for rain in self._rain.values() if rain.entity_id}
+            | {clock.entity_id for clock in self._clocks.values() if clock.entity_id}
+            | {
+                entity_id
+                for outlook in self._outlooks.values()
+                for entity_id in outlook.entity_ids()
+            }
             | {page.show_entity for page in self._pages if page.show_entity}
         )
 
@@ -292,6 +306,18 @@ class Director:
             )
             self._rain[key] = rain
             page = PageSource(key, title, dwell, rain.page)
+            self._pages.append(page)
+        elif kind == KIND_CLOCK:
+            clock = ClockSource(self._hass, title, data)
+            self._clocks[key] = clock
+            page = PageSource(key, title, dwell, clock.page)
+            self._pages.append(page)
+        elif kind == KIND_WEATHER:
+            outlook = OutlookSource(
+                self._hass, self._entry, key, title, data, memory, self._wake
+            )
+            self._outlooks[key] = outlook
+            page = PageSource(key, title, dwell, outlook.page)
             self._pages.append(page)
         elif kind == KIND_PHOTOS:
             photos = PhotoSource(
@@ -402,6 +428,8 @@ class Director:
             self._safely(source.title, source.observe, now)
         for rain in self._rain.values():
             self._safely(rain.title, rain.observe, now)
+        for outlook in self._outlooks.values():
+            self._safely(outlook.title, outlook.observe, now)
         for key, usage in self._usage.items():
             if (
                 self._safely(usage.config.title, usage.observe)
@@ -707,7 +735,10 @@ class Director:
             ),
             dwell=dwell,
             event=event,
-            urgency=int(_worst(content)),
+            # Each minute is a rise, so the time changes at once.
+            urgency=self._clocks[key].minutes
+            if key in self._clocks
+            else int(_worst(content)),
         )
 
     def _condition_met(self, page: PageSource) -> bool:
@@ -748,6 +779,14 @@ class Director:
         times += [
             self._safely(rain.title, rain.next_change, now)
             for rain in self._rain.values()
+        ]
+        times += [
+            self._safely(clock.title, clock.next_change, now)
+            for clock in self._clocks.values()
+        ]
+        times += [
+            self._safely(outlook.title, outlook.next_change, now)
+            for outlook in self._outlooks.values()
         ]
         times += [
             quiet
@@ -791,7 +830,10 @@ def _worst(content: Page) -> Severity:
             (content.severity, *(item.severity for item in content.readings)),
             default=Severity.OK,
         )
-    if isinstance(content, RadarPage | OverheadPage | RainPage | PhotoPage):
+    if isinstance(
+        content,
+        RadarPage | OverheadPage | RainPage | PhotoPage | ClockPage | WeatherPage,
+    ):
         return Severity.OK
     return content.severity
 

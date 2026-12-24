@@ -8,6 +8,11 @@ from datetime import MAXYEAR, MINYEAR, datetime, timedelta
 import math
 from typing import Any, Self
 
+from homeassistant.components.weather.const import (
+    ATTR_WEATHER_TEMPERATURE,
+    ATTR_WEATHER_TEMPERATURE_UNIT,
+    DOMAIN as WEATHER_DOMAIN,
+)
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import (
     ATTR_DEVICE_CLASS,
@@ -19,6 +24,7 @@ from homeassistant.core import HomeAssistant, State, split_entity_id
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.translation import async_translate_state
 from homeassistant.util import dt as dt_util
+from homeassistant.util.unit_conversion import TemperatureConverter
 
 from .const import (
     CONF_ALERT_STATES,
@@ -106,6 +112,24 @@ def number_of(hass: HomeAssistant, entity_id: str | None) -> float | None:
     """Return the current number of an entity, or None."""
     state = usable(hass.states.get(entity_id)) if entity_id else None
     return to_number(state.state) if state else None
+
+
+def temperature_of(
+    hass: HomeAssistant, entity_id: str, wanted: str | None = None
+) -> float | None:
+    """Return the temperature of a sensor or a weather entity, in the wanted unit."""
+    state = hass.states.get(entity_id) if entity_id else None
+    if state is None or state.state == STATE_UNAVAILABLE:
+        return None
+    if split_entity_id(entity_id)[0] == WEATHER_DOMAIN:
+        value = to_number(state.attributes.get(ATTR_WEATHER_TEMPERATURE))
+        unit = state.attributes.get(ATTR_WEATHER_TEMPERATURE_UNIT)
+    else:
+        value, unit = to_number(state.state), _unit_of(state)
+    known = TemperatureConverter.VALID_UNITS
+    if value is None or wanted == unit or wanted not in known or unit not in known:
+        return value
+    return TemperatureConverter.convert(value, unit, wanted)
 
 
 def whole_minute(moment: datetime) -> datetime:

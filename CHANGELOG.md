@@ -2,6 +2,18 @@
 
 What changes for you in each version. Breaking changes come first. Small fixes in between are on the [Releases](https://github.com/ijtan/pixoo-claude-hacs/releases) page.
 
+## 2.2.0
+
+A page that tells you when it starts to rain, and your photos on the panel.
+
+![Heavy rain with thunder at 18:00, rain that stops at 18:00, and rain tomorrow at 7:00](https://raw.githubusercontent.com/ijtan/pixoo-claude-hacs/main/docs/images/rain.png)
+
+### New
+
+- **Rain**: a page that appears when rain or snow is near and says when it starts, or when it stops. It is hidden while it stays dry. Choose **Add page**, then **Rain**. It works with any weather entity that has a forecast, see the [guide](https://github.com/ijtan/pixoo-claude-hacs/blob/main/docs/guide.md#rain).
+- **Photos**: an album of Immich or a folder of your own, a different photo each time, in turn with your pages or only when nothing else is going on. Choose **Add page**, then **Photos**, see the [guide](https://github.com/ijtan/pixoo-claude-hacs/blob/main/docs/guide.md#photos).
+- **Altitude in metres** for the aircraft overhead. If Home Assistant uses kilometres, your Flights page now shows metres instead of feet. You can choose feet on the page.
+
 ## 2.1.0
 
 Flights around you, and a page for each of your accounts.

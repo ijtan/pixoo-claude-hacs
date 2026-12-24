@@ -368,13 +368,15 @@
             "title": "Title",
             "entity_id": "Flightradar24 sensor",
             "radar_range": "Radar range",
-            "overhead_distance": "Overhead means within"
+            "overhead_distance": "Overhead means within",
+            "altitude_unit": "Altitude in"
           },
           "data_description": {
             "title": "For the Show page action. It is not drawn.",
             "entity_id": "Current in area, from the Flightradar24 integration. Pick the one with the widest area. A small area sees an aircraft too late.",
             "radar_range": "From your home to the edge of the radar. Leave empty to use the whole area of the sensor.",
-            "overhead_distance": "An aircraft that passes this close, measured along the ground, is shown once while it is there. Enter 0 to never show it."
+            "overhead_distance": "An aircraft that passes this close, measured along the ground, is shown once while it is there. Enter 0 to never show it.",
+            "altitude_unit": "For the aircraft overhead. Automatic follows the unit system of Home Assistant: metres with kilometres, feet with miles."
           },
           "sections": {
             "when": {
@@ -547,6 +549,13 @@
         "hero": "One large, the rest small",
         "rows": "Rows",
         "grid": "Grid"
+      }
+    },
+    "altitude_unit": {
+      "options": {
+        "auto": "Automatic",
+        "ft": "Feet",
+        "m": "Metres"
       }
     },
     "theme": {

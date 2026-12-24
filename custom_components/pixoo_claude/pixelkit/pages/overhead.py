@@ -29,8 +29,11 @@ _PLACE = Box(37, 12, 25, 32)
 """Where the aircraft is drawn, clear of the widest codes."""
 _WINGSPAN = 25
 _BODY: Colour = (190, 196, 210)
+_FOOT = 0.3048
 _CLIMBS = 250
 """Feet per minute from which it counts as climbing or sinking."""
+_THOUSANDS = 3
+"""Dark columns between thousands and hundreds."""
 
 _SHAPES = (
     ((0, -10), (1.6, -7.5), (1.6, 8), (0, 9.5), (-1.6, 8), (-1.6, -7.5)),
@@ -75,7 +78,7 @@ def draw(
     away = 0 if phase is None else _AWAY[phase]
     _aircraft(canvas, place, 90 if heading is None else heading, away, colours[0])
 
-    used = _altitude(canvas, flight, theme)
+    used = _altitude(canvas, flight, page.altitude_unit, theme)
     room = SAFE.w - used - (4 if used else 0)
     kind = type_name(flight)
     if SMALL.width(kind) > room:
@@ -126,16 +129,27 @@ def _route(canvas: Canvas, page: OverheadPage, ends: list[str], theme: Theme) ->
         canvas.text(x + 3, 47, city, SMALL, theme.ink)
 
 
-def _altitude(canvas: Canvas, flight: Flight, theme: Theme) -> int:
+def _altitude(canvas: Canvas, flight: Flight, unit: str, theme: Theme) -> int:
     """Write the altitude, with an arrow while it changes. Returns its width."""
     feet = finite(flight.altitude_ft)
     if feet is None or not -2000 < feet < 100_000:
         return 0
-    digits = str(max(0, round(feet / 100) * 100))
+    value, step = feet, 100
+    if unit == "m":
+        value = feet * _FOOT
+        step = 100 if value >= 995 else 10
+    number = max(0, round(value / step) * step)
+    letters = "M" if unit == "m" else "FT"
     right, y = SAFE.right, 55
-    canvas.rightward(right, y + 2, "FT", SMALL, theme.muted)
-    x = right - SMALL.width("FT") - 1 - MEDIUM.width(digits)
-    canvas.text(x, y, digits, MEDIUM, theme.ink)
+    canvas.rightward(right, y + 2, letters, SMALL, theme.muted)
+    x = right - SMALL.width(letters) - 1
+    # A narrow gap for the thousands, once there are five digits to read.
+    parts = [f"{number // 1000}", f"{number % 1000:03d}"]
+    for part in reversed(parts if number >= 10_000 else [str(number)]):
+        x -= MEDIUM.width(part)
+        canvas.text(x, y, part, MEDIUM, theme.ink)
+        x -= _THOUSANDS
+    x += _THOUSANDS
     climb = finite(flight.climb_fpm) or 0
     if abs(climb) >= _CLIMBS:
         x -= 7

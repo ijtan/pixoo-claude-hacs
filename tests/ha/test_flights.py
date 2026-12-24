@@ -621,6 +621,31 @@ async def test_facts_that_are_missing(hass, home, sky, value, caplog):
     assert "cannot be shown" not in caplog.text
 
 
+@pytest.mark.parametrize(
+    ("miles", "settings", "unit"),
+    [
+        (False, {}, "m"),  # as stored by 2.1.0
+        (True, {}, "ft"),
+        (False, {"altitude_unit": "auto"}, "m"),
+        (True, {"altitude_unit": "auto"}, "ft"),
+        (False, {"altitude_unit": "ft"}, "ft"),
+        (True, {"altitude_unit": "m"}, "m"),
+        (False, {"altitude_unit": "furlong"}, "m"),
+    ],
+)
+async def test_altitude_follows_home_assistant_or_the_choice(
+    hass, home, sky, miles, settings, unit
+):
+    if miles:
+        hass.config.units = US_CUSTOMARY_SYSTEM
+    sky.planes = [Plane("ZZ1", -3, 0, 90)]
+    await home.set_up(flights(sky, **settings))
+    await sky.fly(20)
+    over = [p for p in home.painter.pages.values() if isinstance(p, OverheadPage)]
+    assert {p.altitude_unit for p in over} == {unit}
+    assert {p.flight.altitude_ft for p in over} == {3000}, "the feed has feet"
+
+
 async def test_aircraft_without_a_heading_is_overhead_where_it_is(hass, home, sky):
     sky.planes = [Plane("ZZ1", 0.5, 0.5, 90, knots=0, extra={"heading": None})]
     await home.set_up(flights(sky))
@@ -672,6 +697,7 @@ async def test_flights_page_flow_and_change(hass, home, sky):
         "kind": "flights",
         "entity_id": sky.entity_id,
         "overhead_km": 1.0,
+        "altitude_unit": "auto",
     }
     await hass.async_block_till_done()
 
@@ -686,6 +712,7 @@ async def test_flights_page_flow_and_change(hass, home, sky):
             "entity_id": small.entity_id,
             "radar_range": 30,
             "overhead_distance": 0,
+            "altitude_unit": "ft",
             "when": {"dwell": 12},
         },
     )
@@ -695,6 +722,7 @@ async def test_flights_page_flow_and_change(hass, home, sky):
         "entity_id": small.entity_id,
         "radar_km": 30.0,
         "overhead_km": 0.0,
+        "altitude_unit": "ft",
         "dwell": 12,
     }
     await hass.async_block_till_done()

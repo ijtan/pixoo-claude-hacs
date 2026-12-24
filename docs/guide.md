@@ -98,8 +98,9 @@ This page needs the [Flightradar24](https://github.com/AlexandrErohin/home-assis
 | **Flightradar24 sensor** | The widest area | Its sensor **Current in area** |
 | **Radar range** | The whole area | From your home to the outer ring |
 | **Overhead means within** | 1 km (0.6 mi) | How close it must pass, measured along the ground. With more, one far to the side may be shown instead of the one above you. 0 switches this part off |
+| **Altitude in** | Automatic | Metres if Home Assistant uses kilometres, feet if it uses miles. You can also choose one |
 
-Distances follow the unit system of Home Assistant. Altitudes are in feet, as in aviation.
+Distances follow the unit system of Home Assistant.
 
 Between two updates aircraft are moved along their last heading, so the moment overhead is a prediction. It can be some seconds off, more so when the aircraft turns. One without a new position for 90 seconds is no longer shown.
 

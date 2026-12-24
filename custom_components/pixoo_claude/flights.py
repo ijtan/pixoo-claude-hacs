@@ -22,6 +22,8 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import DistanceConverter
 
 from .const import (
+    ALTITUDE_UNITS,
+    CONF_ALTITUDE_UNIT,
     CONF_ENTITY_ID,
     CONF_OVERHEAD_KM,
     CONF_RADAR_KM,
@@ -250,6 +252,11 @@ class FlightSource:
         radius = to_number(data.get(CONF_OVERHEAD_KM))
         self._radius = DEFAULT_OVERHEAD_KM if radius is None else max(0.0, radius)
         self._unit = hass.config.units.length_unit
+        self._altitude_unit = str(data.get(CONF_ALTITUDE_UNIT))
+        if self._altitude_unit not in ALTITUDE_UNITS:
+            # Also for pages from before there was a choice.
+            metric = self._unit == UnitOfLength.KILOMETERS
+            self._altitude_unit = "m" if metric else "ft"
         self._tracks: dict[str, Track] = memory.keep(
             f"flights:{key}", self.entity_id, dict
         )
@@ -392,7 +399,7 @@ class FlightSource:
         )
         if crossing is None or track is None:
             return None
-        page = OverheadPage(self.title, track.flight, track.home)
+        page = OverheadPage(self.title, track.flight, track.home, self._altitude_unit)
         return key, max(crossing.end, now + SHORTEST_PASS / 2), page
 
     def overhead_page(self, key: str, before: OverheadPage) -> OverheadPage:

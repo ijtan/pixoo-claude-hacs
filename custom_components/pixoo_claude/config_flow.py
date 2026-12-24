@@ -38,11 +38,14 @@ from homeassistant.util.unit_conversion import DistanceConverter
 
 from .client import PixooClient, PixooError
 from .const import (
+    ALTITUDE_AUTO,
+    ALTITUDE_UNITS,
     CONF_ACTIVE_STATES,
     CONF_ALERT_COOLDOWN,
     CONF_ALERT_PRIORITY,
     CONF_ALERT_SECONDS,
     CONF_ALERT_STATES,
+    CONF_ALTITUDE_UNIT,
     CONF_BARS_PER_PAGE,
     CONF_CLAUDE_ENABLED,
     CONF_CLOUD_WHEN_IDLE,
@@ -834,6 +837,9 @@ class PageFlow(ConfigSubentryFlow):
                     FIELD_OVERHEAD,
                     default=round(_from_km(DEFAULT_OVERHEAD_KM, unit), 1),
                 ): _number(0, 20, unit, None),
+                vol.Required(CONF_ALTITUDE_UNIT, default=ALTITUDE_AUTO): _choice(
+                    [ALTITUDE_AUTO, *ALTITUDE_UNITS], "altitude_unit"
+                ),
                 vol.Required(SECTION_WHEN): section(
                     vol.Schema(WHEN_SECTION), {"collapsed": True}
                 ),

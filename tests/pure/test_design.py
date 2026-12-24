@@ -533,6 +533,27 @@ def test_overhead_is_not_a_page_of_the_rotation() -> None:
     assert compose(around(5, 50), style).image.crop(line).getbbox() is not None
 
 
+@pytest.mark.parametrize(
+    ("feet", "unit", "shown"),
+    [
+        (35_000, "ft", "35 000 FT"),
+        (6350, "ft", "6400 FT"),
+        (35_000, "m", "10 700 M"),
+        (32_808.4, "m", "10 000 M"),
+        (3280, "m", "1000 M"),
+        (3200, "m", "980 M"),
+        (0, "m", "0 M"),
+        (-90, "m", "0 M"),
+    ],
+)
+def test_altitude(feet: float, unit: str, shown: str) -> None:
+    """Whole hundreds, and metres in tens below a thousand."""
+    page = OverheadPage("O", Flight(altitude_ft=feet), altitude_unit=unit)
+    row = [mark for mark in marks(page) if mark.box.y in (55, 57)]
+    found = [mark.what for mark in sorted(row, key=lambda mark: mark.box.x)]
+    assert " ".join(found) == shown
+
+
 @pytest.mark.parametrize("heading", range(0, 360, 45))
 def test_only_the_tail_wears_the_colour_of_the_airline(heading: int) -> None:
     """On some headings a wingtip did too."""

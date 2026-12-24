@@ -160,7 +160,7 @@ Pages and style:
 | `sensors` | `title`, `readings`, `layout`, `highlight` |
 | `job` | `title`, `state`, `progress` (0 to 100), `remaining_s`, `finish_at` (a clock time as text), `detail`, `icon`, `severity`, `done`, `readings` (up to 3 small values) |
 | `radar` | `title` (not drawn), `flights`, `reach` (home to the outer ring), `unit` |
-| `overhead` | `title` (not drawn), `flight`, `home` (code of the local airport, drawn quieter) |
+| `overhead` | `title` (not drawn), `flight`, `home` (code of the local airport, drawn quieter), `altitude_unit` (`ft` or `m`) |
 | `message` | `title`, `text`, `icon`, `severity` |
 | `style` | `theme`, `clock` (text), `show_remaining`, `animate`, `show_dots` with `page_index` and `page_count` (a line along the bottom that shows which page this is) |
 

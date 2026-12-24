@@ -103,6 +103,7 @@ CONF_DONE_MINUTES: Final = "done_minutes"
 
 CONF_RADAR_KM: Final = "radar_km"
 CONF_OVERHEAD_KM: Final = "overhead_km"
+CONF_ALTITUDE_UNIT: Final = "altitude_unit"
 
 KIND_SENSORS: Final = "sensors"
 KIND_USAGE: Final = "usage"
@@ -112,6 +113,8 @@ KIND_FLIGHTS: Final = "flights"
 MAX_PER_PAGE: Final = 4
 DEFAULT_DONE_MINUTES: Final = 10
 DEFAULT_OVERHEAD_KM: Final = 1.0
+ALTITUDE_AUTO: Final = "auto"
+ALTITUDE_UNITS: Final = ("ft", "m")
 
 # Usage pages
 MILESTONES: Final = (50, 75, 90, 100)

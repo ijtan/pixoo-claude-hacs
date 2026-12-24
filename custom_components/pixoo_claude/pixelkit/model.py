@@ -187,6 +187,8 @@ class OverheadPage:
     flight: Flight
     home: str = ""
     """Code of the local airport. Its end of the route is drawn quieter."""
+    altitude_unit: str = "ft"
+    """What the altitude is written in: "ft" or "m"."""
 
 
 type Page = UsagePage | SensorPage | JobPage | MessagePage | RadarPage | OverheadPage

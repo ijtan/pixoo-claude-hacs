@@ -290,7 +290,12 @@ def test_random_flight_pages() -> None:
         )
         unit = dice.choice(["km", "mi"])
         check(RadarPage("R", flights, reach, unit), Style(clock="16:42"))
-        page = OverheadPage("O", random_flight(dice, 5), dice.choice(["", "OSL"]))
+        page = OverheadPage(
+            "O",
+            random_flight(dice, 5),
+            dice.choice(["", "OSL"]),
+            dice.choice(["ft", "m", "?"]),
+        )
         check(page, Style(clock=dice.choice(["", "16:42", "12:59 PM"])))
 
 

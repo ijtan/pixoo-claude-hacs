@@ -519,7 +519,7 @@ class RadarReader:
                 self._title,
                 reason,
             )
-        pause = min(RETRY_MAX, RETRY_FIRST * 2 ** min(self._failures - 1, 10))
+        pause: float = min(RETRY_MAX, RETRY_FIRST * 2 ** min(self._failures - 1, 10))
         return max(pause, min(wait, 6 * RETRY_MAX))
 
     # What it knows

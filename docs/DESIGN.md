@@ -24,17 +24,25 @@ Uploaded multi-frame GIFs loop forever on the panel, and the old loop keeps show
 - Failure: back off, at most 25 s, so a page is back within half a minute after a power cut. Log once, from the second failure on. Start a new session and push the *current* page. The outage ends at the first picture that arrives, because a panel that starts up may answer questions before it can draw.
 - Screen off, by us or in the Divoom app: push nothing. The panel is asked once a minute.
 
-## What is shown first
-The rotation shows the pages worth showing, in order. A page counts its time from the moment it is on the panel.
-Something may go in front for a limited time: a critical sensor (its whole page, once per alert), a message, a requested page, an aircraft overhead, or a usage milestone. The newest goes first; what it covered comes back if it has time left. An aircraft covers only a milestone, and a milestone covers nothing.
-Alerts are not queued. Each time the panel can show something, every page with a critical sensor that did not take over yet gets one turn. What came and went while the screen was off or away leaves nothing behind. After a turn the sensor rests for 10 minutes, so one that flaps does not own the panel.
-Aircraft are not queued either. One is picked at the moment it is overhead, and only if nothing better is in front. Then no other for 2 minutes, and not the same one until it was gone for 10.
+## What is shown when
+The rules for users are in the [guide](guide.md#what-is-shown-when). There are three levels and no numbers: critical, events, the rotation. A lower level never covers a higher one. Three small modules know the rules and nothing about Home Assistant. `director.py` asks them which one slot should be on the panel, `controller.py` shows it and says when it did.
 
-With no page left, photos that wait for that moment are shown. Without those, the panel gets its own channel back, once.
+- `rotation.py`: whose turn it is. Pages keep the order of the list for ever. A turn counts from the moment the page is on the panel. Cut off, it keeps the rest, unless that is less than 3 seconds. With a main page, every second turn is that page, and pages whose minutes are over take the others. Each of those comes once before the round goes on, so that many of them cannot keep the round away.
+- `line.py`: what is in front, in order of arrival. There is one of each source: a newer one takes the place of the older. An event that waited for 10 minutes is old news. When the panel was off or away for more than 2 minutes, all that waited is dropped. Shorter than that is a weak network, not an absence.
+- `alarms.py`: when a critical value takes over. At once, then after **Repeat every** counted from the start of the takeover. A value that was good and is critical again has to last a minute in that pause. An alert never gets more than half of the time.
+
+Three more things are looked up each time instead of being put in line, so nothing old can pile up: critical values, jobs that ended, and aircraft. What was so from the start, such as a value that is amber when Home Assistant starts, is no event.
+
+The end of a job is kept in `.storage`, because a print of 10 hours often ends in the middle of an update. The file is written when a job starts, ends, and was shown. It has no names in it.
+
+**Only show if** uses the conditions of Home Assistant (`conditions.py`). They are stored as they were typed and validated again at each start. Conditions tell when an entity changes. Only those that say `needs_polling`, such as a time, are asked every second. One with an entity that does not exist hides the page, also where Home Assistant would call it met, as in **not**.
+
+The page condition of 2.2.0 and older, an entity with some states, is still followed as it is stored. It becomes a condition when the page is saved in the form. So nothing is migrated, and 2.2.0 can still load the entry.
 
 ## Aircraft
 `flights.py` reads the `flights` and `bounds` of a Flightradar24 sensor. The middle of the area is home.
 - An update comes every 20 s, and an airliner flies 2 to 5 km in that time. So positions are moved along the heading, for at most 90 s, and the time overhead comes from the predicted closest approach. A position that the feed repeats keeps its age.
+- The radar comes `LEAD` = 30 s before a predicted pass, and stays while a pass of that aircraft is predicted at all. After a radar the next one has to wait 2 minutes, also when the aircraft turned away. The aircraft itself is still shown when it comes back.
 - The radar is looked at again every 10 s while something flies. It is a value update like any other: single pictures, at least 5 s apart, and only when a lamp changes.
 - Positions, bounds and distances tell where somebody lives. They never go into diagnostics or the log, and `pixelkit` gets only distance and direction.
 
@@ -49,7 +57,7 @@ With no page left, photos that wait for that moment are shown. Without those, th
 ## Photos
 `photos.py` reads any folder of Home Assistant's media sources. `pixelkit/photo.py` turns a file into 64x64 pixels.
 - The display never waits for a photo. One background task keeps two ready. When none came in time, the photo of longest ago is shown again. Of each photo only the 64x64 pixels are kept, and at most 14 of them.
-- The photo changes when another page comes on the panel. When no other page takes the next turn, it changes after its time on screen.
+- The photo changes when another page comes on the panel. When it also takes the next turn, it changes after its time on screen.
 - The thumbnail of the source is used first, and the file only when there is none or it is too small. At most 30 MB are read. The size is known before anything is unpacked, for an animation that of its whole canvas, and each format has its own limit, because the readers of WebP and AVIF hold several copies. A photo takes 100 MB for a moment, and 150 MB at the very worst. Large JPEG files are read at a part of their size, and all others are made small in strips.
 - Immich answers "empty" for most errors. So an album counts as gone only when the folder around it lists others, and as empty only when it is so twice. Browsing stays inside Home Assistant while photos come through its own address, so the form loads one before it accepts an album.
 - Photos are private. Errors of other code are logged by their type only, because their text may hold a name, a path or a link. The album is left out of diagnostics.
@@ -65,8 +73,8 @@ With no page left, photos that wait for that moment are shown. Without those, th
 | `SensorPage` | 1 to 4 readings, each with its own widget; layout chosen from the count unless set |
 | `JobPage` | something with an end: print, washer, dishwasher |
 | `RadarPage` | aircraft within a range of home, the nearest one named |
-| `OverheadPage` | the one aircraft above the house. Never in the rotation |
-| `RainPage` | when rain or snow starts or stops. Not in the rotation while it stays dry |
+| `OverheadPage` | the one aircraft above the house. Never has a turn |
+| `RainPage` | when rain or snow starts or stops. Has no turns while it stays dry |
 | `PhotoPage` | a photo, already 64x64. No clock and no dots |
 | `MessagePage` | alerts and the `show_message` action |
 

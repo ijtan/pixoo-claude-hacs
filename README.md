@@ -25,7 +25,8 @@
 
 - **Claude and Codex**: how much of each limit is used, and when it resets.
 - **Any sensor**: as a bar, big number, trend line, gauge, status or countdown.
-- **Alerts**: a critical value turns red and takes over the panel for a minute.
+- **Alerts**: a critical value turns red and takes over the panel, again and again until it is good.
+- **Your order**: a main page, pages every few minutes, and pages that only come when something happens.
 - **Jobs**: the time left of a print, a wash or a dishwasher run.
 - **Flights**: a radar of the aircraft around you, and the one that flies over.
 - **Rain**: when it starts or stops, shown only when rain or snow is near.
@@ -83,7 +84,7 @@ These pages appear by themselves when one of these integrations is set up:
 - [Claude Usage](https://github.com/trickv/hass-claude-usage)
 - [Codex Usage](https://github.com/LucaFSmart/codex-usage)
 
-Bars turn amber from 75 % and red from 95 %. The white mark in the bar of the week shows how much of the week has passed. The page comes forward once when you pass 50, 75, 90 and 100 %.
+Bars turn amber from 75 % and red from 95 %. The white mark in the bar of the week shows how much of the week has passed. The page comes in front once when you pass 50, 75, 90, 95 and 100 %.
 
 ## Sensors
 
@@ -97,13 +98,13 @@ You can also choose how a sensor looks and when it gives an alert. See [Sensors]
 
 ![Three panels: a dishwasher with 2 hours and 30 minutes left, a print at 42 %, and a print that is done](docs/images/jobs.png)
 
-Choose **Add page** to decide yourself what goes together. A page can hold up to four sensors, up to four limits that reset, or something that finishes. A job page appears while the job runs and shows when it is done. See [Pages](docs/guide.md#pages) in the guide.
+Choose **Add page** to decide yourself what goes together. A page can hold up to four sensors, up to four limits that reset, or something that finishes. A job page appears while the job runs and comes in front when it is done. For each page you choose how often it is shown. See [Pages](docs/guide.md#pages) in the guide.
 
 ## Flights
 
 ![Three panels: a radar with 5 aircraft, a radar with 40 aircraft, and an aircraft from Oslo to Berlin that is overhead](docs/images/flights.png)
 
-With the [Flightradar24](https://github.com/AlexandrErohin/home-assistant-flightradar24) integration, a radar shows the aircraft around you, and one that flies over takes the panel for a moment. See [Flights](docs/guide.md#flights) in the guide.
+With the [Flightradar24](https://github.com/AlexandrErohin/home-assistant-flightradar24) integration, a radar shows an aircraft coming, and then the one that flies over you. See [Flights](docs/guide.md#flights) in the guide.
 
 ## Themes
 
@@ -115,8 +116,8 @@ Choose the gear on the integration page for the colours, the time per page, the 
 
 | Page | What is in it |
 |---|---|
-| [Guide](docs/guide.md) | Sensors, alerts, pages, options and entities |
-| [Automations](docs/automations.md) | The three actions, and examples such as a failed print |
+| [Guide](docs/guide.md) | What is shown when, sensors, alerts, pages, options and entities |
+| [Automations](docs/automations.md) | The three actions, blueprints, and examples such as a failed print |
 | [Troubleshooting](docs/troubleshooting.md) | What to do when something is wrong, and how to report it |
 | [Upgrade from 1.x](docs/upgrade.md) | What changes, and how to go back |
 | [All example pages](docs/images/sheet.png) | Every kind of page in one picture |

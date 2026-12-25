@@ -2,10 +2,66 @@
 
 [Back to the README](../README.md)
 
+- [What is shown when](#what-is-shown-when)
 - [Sensors](#sensors) and their [alerts](#alerts)
 - [Pages](#pages), such as [flights](#flights), [rain](#rain) and [photos](#photos)
 - [Options](#options)
 - [Entities](#entities)
+
+## What is shown when
+
+**You say how often each page shows. When something happens on a page, it comes in front once. When something is wrong, it goes before everything, and again every ten minutes until it is good.**
+
+### How often
+
+Your pages take turns, in the order of the list. Under **When and how long**, each page has its own **How often**:
+
+| How often | What it does |
+|---|---|
+| **Every other turn** | The main page. While it has something to show, every second turn is this page. Give it more seconds and it gets most of the screen |
+| **Every round** | Takes its turn with the others. This is the default |
+| **Every ... minutes** | Gets the next free turn when it was not shown for that long |
+| **Only when something happens** | Has no turns. It only comes in front, see below |
+| **Only when no other page has something to show** | For photos |
+
+A page with nothing to show is skipped: no print, no rain, no aircraft. If no page is left, the panel shows its own Divoom channel.
+
+For example, a print as the main page with 30 seconds, your sensors every round, and a page with the weather every 60 minutes.
+
+### What comes in front
+
+| Page | Comes in front once when |
+|---|---|
+| Sensors | a value turns amber, at most once in 10 minutes for each page |
+| Usage limits | 50, 75, 90, 95 or 100 % is passed |
+| Something that finishes | it is done, or it failed. After that it has normal turns for 10 minutes |
+| Rain | rain starts within the hour |
+| Flights | an aircraft will be overhead in 30 seconds: first the radar, then the aircraft |
+
+For anything else, use an [automation](automations.md) with **Show page** or **Show message**.
+
+They wait for each other, in order. A long one lets the others go first after 30 seconds. An aircraft is only shown when nothing else is in front. After that your pages go on where they were.
+
+### What is critical
+
+A sensor past its [critical level](#alerts), and a message with severity critical. These go before everything else.
+
+- A sensor takes over for 60 seconds, and again every 10 minutes until it is good. In between, its page has its normal turns, in red. You can change both in the [options](#options).
+- Several red values on one page count as one.
+- A value that was good and is red again takes over after a minute, so a value that flaps does not own the panel.
+- **Next page** closes it. Then it stays away until the value was good. It does nothing in the first 5 seconds, in case you pressed it for the page before.
+
+A usage limit is never critical. It turns red, and comes in front when a level is passed.
+
+### Hide a page
+
+**Only show if** takes the same conditions as an automation, such as a time, a person who is home, or several together. The page is hidden unless all of them are met. Only a critical value is shown anyway.
+
+### While the panel is off
+
+What happens while the screen is off or the panel is away is not shown later. There are two exceptions: a value that is still critical, and a job that ended in the last 12 hours.
+
+You wonder why a page is there, or why not? See [Troubleshooting](troubleshooting.md#why-is-my-page-not-shown).
 
 ## Sensors
 
@@ -29,14 +85,14 @@ Under **Look** you can choose the icon, colour, unit, decimals, the ends of the 
 
 ### Alerts
 
-- **Warning from** changes the colour.
-- **Critical from** turns the value red. It also takes over the panel once, for a minute.
+- **Warning from** turns the value amber, and the page comes in front once.
+- **Critical from** turns the value red. The page takes over the panel for a minute, and again every 10 minutes until the value is good.
 - **What is bad** says whether high or low values are bad.
 - **Only after** is how many minutes a value must stay bad. Power and temperature sensors often spike, so give them about 5 minutes.
 - **Ends after coming back by** keeps an alert from switching on and off around the level. Leave it empty for a sensible value.
 - **Critical in these states** is for entities with words, for example open for a door that should be closed.
 
-A sensor that keeps crossing its level takes over at most once every 10 minutes. You can change that in the [options](#options). Alerts from while the screen was off are not repeated later: only what is still critical is shown.
+How alerts, events and pages share the panel is under [What is shown when](#what-is-shown-when).
 
 If a sensor starts to report in another unit, such as kW instead of W, its levels follow. If they cannot, a repair asks you to check them.
 
@@ -53,7 +109,7 @@ Pages are optional: sensors without a page of their own share automatic pages. C
 | **Rain** | When rain or snow starts or stops. Hidden while it stays dry |
 | **Photos** | An album or folder, a different photo each time |
 
-Under **When and how long**, every page can have its own time on screen. It can also be hidden unless an entity is in a certain state.
+Under **When and how long**, every page has [how often](#how-often) it is shown, its own seconds on screen, and conditions to [hide](#hide-a-page) it.
 
 ### Layouts
 
@@ -77,16 +133,20 @@ A page with sensors has four layouts. **Automatic** follows the number of sensor
 
 Fill in what you have: **State**, **Progress**, **Time left** or **Finishes at**. One of them is enough. With a state, the next step asks in which states the job runs.
 
-Under **Details** you can add an icon, an extra line such as the name of the print, and up to two of your sensors. They are then only shown with the job. **Show done for** is how long the page stays after the end, 10 minutes unless you change it.
+Under **Details** you can add an icon, an extra line such as the name of the print, and up to two of your sensors. They are then only shown with the job. **Show done for** is how long the page has normal turns after the end, 10 minutes unless you change it. This time only counts while the panel is on, so in the morning you still see that the print of the night is done. After 12 hours it is forgotten. With 0 the end is not shown.
 
 ### Flights
 
 ![Three panels: a radar with 5 aircraft, a radar with 40 aircraft, and an aircraft from Oslo to Berlin that is overhead](images/flights.png)
 
-This page needs the [Flightradar24](https://github.com/AlexandrErohin/home-assistant-flightradar24) integration. It has two parts:
+This page needs the [Flightradar24](https://github.com/AlexandrErohin/home-assistant-flightradar24) integration. When an aircraft is about to fly over you, two things follow each other:
 
-- **The radar** is one of your pages while at least one aircraft is in the air within range. Your home is in the middle. The nearest aircraft is drawn larger, with its route, flight number and distance below. The green number is how many there are.
-- **An aircraft overhead** takes over the panel while it passes, for up to 30 seconds, once. Then your pages go on. A critical alert, a message or a page you asked for goes first. There are at least 2 minutes between two aircraft, so a busy airport does not own the panel. The same aircraft counts again after it was gone for 10 minutes. Nothing is shown later that passed while the screen was off.
+- **The radar** comes about 30 seconds before. If the aircraft turns away, it leaves at once. Your home is in the middle. The nearest aircraft is drawn larger, with its route, flight number and distance below. The green number is how many there are.
+- **The aircraft overhead** is shown while it passes, for up to 30 seconds, once. Then your pages go on.
+
+Alerts, messages and all other events go first, and the aircraft does not come back after them. There are at least 2 minutes between two aircraft, so a busy airport does not own the panel. The same aircraft counts again after it was gone for 10 minutes.
+
+A new page is **Only when something happens**. If you want to see the radar more, choose **Every round** or **Every ... minutes** under **How often**. It then has turns while at least one aircraft is in the air within range.
 
 **Give it a wide area.** Positions arrive every 20 seconds, in which an aircraft flies 2 to 5 km. With an area of 1 km around your home it is gone before anyone knows. If your Flightradar24 area is that small and something else uses it, leave it and add a second one:
 
@@ -106,13 +166,13 @@ Distances follow the unit system of Home Assistant.
 
 Between two updates aircraft are moved along their last heading, so the moment overhead is a prediction. It can be some seconds off, more so when the aircraft turns. One without a new position for 90 seconds is no longer shown.
 
-**Only show when this entity**, under **When and how long**, hides the radar and also keeps aircraft from taking over.
+**Only show if**, under **When and how long**, hides the radar and also the aircraft overhead.
 
 ### Rain
 
 ![Three panels: heavy rain with thunder from 18:00, rain that stops at 18:00, and rain tomorrow at 7:00](images/rain.png)
 
-This page appears when rain or snow is coming and is hidden while it stays dry. It works with any weather entity that has a forecast, such as the one from Met.no.
+This page has its turns when rain or snow is near, and is hidden while it stays dry. With an hourly forecast it also comes in front once, within the hour before it starts. It works with any weather entity that has a forecast, such as the one from Met.no.
 
 - **The large time** is when it starts. While it rains, it is when it stops. If that is not today, the page also names the day and the time has another colour.
 - **Below it** is how much falls until it stops, or the chance if the forecast has no amounts. **Light**, **heavy** and **thunder** are named too.
@@ -121,7 +181,7 @@ This page appears when rain or snow is coming and is hidden while it stays dry. 
 | Setting | Default | What it does |
 |---|---|---|
 | **Weather** | An entity with an hourly forecast, if there is one | Where the forecast comes from |
-| **Look ahead** | 12 h | The page appears when rain starts within this time |
+| **Look ahead** | 3 h | Rain is near when it starts within this time. Pages from before version 2.3 keep their 12 hours |
 | **Counts as rain from** | 0.3 mm (0.01 in) | In one hour. Drizzle of 0.1 mm does not show the page |
 
 An amount with a chance below 30 % does not count. If the forecast has no amounts, a chance of 50 % counts.
@@ -143,9 +203,9 @@ This page shows one photo at a time, from edge to edge, without a clock or words
 | Setting | Default | What it does |
 |---|---|---|
 | **Album or folder** | | Only the photos right in it. Folders inside it are not used |
-| **Show photos** | In turn with the other pages | Or only when no other page has something to show |
+| **How often** | Every round | For example **Every other turn**, or **Only when no other page has something to show** |
 
-Usage pages and sensors nearly always have something to show, so with the second choice you may never see a photo. It suits a panel with jobs or pages that are hidden most of the time. Turn on **Divoom channel when nothing is going on** in the [options](#options) to hide unused usage pages too. Photos then take the place of that channel.
+Usage pages and sensors nearly always have something to show, so with that last choice you may never see a photo. It suits a panel with jobs or pages that are hidden most of the time. Turn on **Hide usage pages that are not used** in the [options](#options) as well. Photos then take the place of the Divoom channel.
 
 **What works best.** The panel has 64x64 lamps. A face, a pet, or one thing on a calm background is easy to recognise. Groups and screenshots are not. Photos are cut to a square: the middle of a wide one, and the upper part of a tall one.
 
@@ -172,7 +232,7 @@ Choose the gear on the integration page.
 | **Show what is left instead of what is used** | Off | Colours still follow what is used, so a nearly empty bar is red |
 | **Seconds per page** | 8 | A page can have its own time |
 | **Sensors per automatic page** | 2 | For sensors that you did not put on a page |
-| **Divoom channel when nothing is going on** | Off | Hides usage pages you are not using. When no page is left, the panel shows its own channel |
+| **Hide usage pages that are not used** | Off | While nothing of their limits is used |
 
 With several accounts of the same service, each page is called after the name of the account's entry, such as `Claude Usage (Alex)`. Rename the entry to change it. Two accounts also fit on one page, with their names at the top. With three or more, each keeps its own page.
 
@@ -180,11 +240,11 @@ With several accounts of the same service, each page is called after the name of
 
 | Option | Default | What it does |
 |---|---|---|
-| **Critical sensors take over the panel** | On | Once per alert. After that the page stays in the rotation, in red |
-| **Take over for** | 60 s | How long that takes |
-| **Same sensor again after** | 10 min | A sensor that keeps crossing its level takes over at most this often |
-| **Highlight usage at 50, 75, 90 and 100 %** | On | Shows the usage page once when a level is passed |
-| **Usage is critical from** | 95 % | From here a usage bar is red. It is amber from 75 % |
+| **Sensors come in front when a value turns amber or red** | On | When off, the values only change colour |
+| **Take over for** | 60 s | How long a critical value stays in front |
+| **Repeat every** | 10 min | While it stays critical. 0 means only once, until it was good |
+| **Usage comes in front at 50, 75, 90, 95 and 100 %** | On | Shows the usage page once when a level is passed |
+| **Usage is red from** | 95 % | It is amber from 75 % |
 
 **Look**
 
@@ -203,7 +263,10 @@ With several accounts of the same service, each page is called after the name of
 |---|---|
 | Light | Brightness, on and off. Nothing is sent while the screen is off |
 | Image | The current page, for a dashboard |
-| Button | Next page |
+| Button | Next page: closes what is in front, or turns the page |
 | Binary sensor | Whether the panel answers |
+| Sensor **Page** | The name of the page on the panel, with the reason as an attribute. Off by default |
+
+The sensor **Page** changes every few seconds, and each change is a row in your history. Enable it to find out why something is shown, and disable it again after that.
 
 The image is always the current page when it is loaded. An open dashboard loads it again at most once a minute, and while nobody looks it adds nothing of its own to your history.

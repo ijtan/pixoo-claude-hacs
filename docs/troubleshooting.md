@@ -6,6 +6,31 @@
 
 Check that it is on and that the address is right. To change the address, choose **Reconfigure** in the menu of the integration. The integration keeps trying, about twice a minute.
 
+## Why is my page not shown?
+
+Download the diagnostics from the menu of the integration. Under `pages` each page has a `why`:
+
+| It says | What to do |
+|---|---|
+| `hidden: nothing to show` | There is no print, no rain, no aircraft, or all its sensors are unavailable |
+| `hidden: the condition is not met` | Look at **Only show if** of the page |
+| `hidden: the condition has a fault` | A repair in Home Assistant says what is wrong |
+| `waits: only shown when something happens` | Choose another **How often** if you want to see it in between |
+| `waits: only shown when no other page has something to show` | The other pages always have something |
+| `waits: shown every some minutes` | It gets a turn when its minutes are over |
+| `waits: has its turns` | It comes round. With a main page this takes longer, because every second turn is that page |
+| `hidden: a fault, see the log` | Please [report](#report-a-problem) it |
+
+To follow it live, enable the sensor **Page** of the panel. Its attribute `reason` says why the page of this moment is shown. All rules are under [What is shown when](guide.md#what-is-shown-when).
+
+## An alert comes back every ten minutes
+
+The value is still critical. **Next page** closes it until the value was good. If it is no alarm for you, change **Critical from** of the sensor. **Repeat every** in the options changes the time for all sensors.
+
+## A repair says a page is hidden
+
+**Only show if** of the page uses an entity that does not exist, or has another fault. Open the page and change the condition. The message goes away by itself when the entity is back.
+
 ## The page flickers
 
 1. Disable the integration. Two senders at once flicker by themselves.
@@ -30,11 +55,11 @@ Open the sensor or page it names and pick another entity. The message goes away 
 Look at the sensor **Current in area** of Flightradar24 in Home Assistant.
 
 - **It says 0**: the area is small or the sky is empty. See [Flights](guide.md#flights) for a wide area. Its switch **Area tracking** must be on. Flightradar24 may also be refusing requests for a while, which is in the log.
-- **It counts aircraft, but none takes over**: only those that pass within 1 km do, and at most one every 2 minutes. You can change the distance on the page.
+- **It counts aircraft, but none is shown**: only those that pass within 1 km are, at most one every 2 minutes, and only when no alert or message is in front. You can change the distance on the page. For a radar that is always there, choose **Every round** under **How often**.
 
 ## The rain page does not appear
 
-It is hidden while it stays dry. Use the [action](automations.md) **Show page** to see it now. If that says there is nothing to show, the weather entity has no forecast at the moment. If the page says it stays dry while your weather app does not, lower **Counts as rain from** or look further ahead. See [Rain](guide.md#rain).
+It is hidden while no rain is near, which is within 3 hours unless you change **Look ahead**. Use the [action](automations.md) **Show page** to see it now. If that says there is nothing to show, the weather entity has no forecast at the moment. If the page says it stays dry while your weather app does not, lower **Counts as rain from** or look further ahead. See [Rain](guide.md#rain).
 
 ## No photos appear
 
@@ -42,7 +67,7 @@ Open the album under **Media** in Home Assistant.
 
 - **You do not see it there**: check the integration it comes from, such as Immich, and its server. The page tries again by itself, at least every 15 minutes.
 - **You see it there**: photos from Immich are fetched through the address of Home Assistant itself. Check that the local address under **Settings > System > Network** is right and that its certificate is valid for that address.
-- **The page is there but never has its turn**: see [Show photos](guide.md#photos).
+- **The page is there but never has its turn**: see [How often](guide.md#photos).
 
 The diagnostics say how many photos were found, and how many could not be read.
 

@@ -573,7 +573,7 @@
         "album_away": "This album cannot be read now. Check that its server is running and that you can open the album under Media.",
         "photos_away": "The album opens, but its photos do not load. Home Assistant fetches them through its own address. Check the local address under Settings > System > Network. If it starts with https, its certificate must be valid for that address.",
         "condition_fault": "Only show if cannot be used: {problem}",
-        "condition_trigger": "The condition Triggered by only works in an automation. Remove it from Only show if. To show a page when something happens, use an automation with the action Show page."
+        "condition_trigger": "This only works in an automation: the condition Triggered by, and templates with trigger or this. Remove it from Only show if. To show a page when something happens, use an automation with the action Show page."
       },
       "abort": {
         "no_sensors": "Add a sensor first, then put it on a page.",

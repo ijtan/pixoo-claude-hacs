@@ -246,7 +246,7 @@ async def test_an_entity_that_does_not_exist(hass, house, condition):
             {"condition": "template", "value_template": "{{ no_such_thing() }}"},
             "no_such",
         ),
-        ({"condition": "trigger", "id": "x"}, "Triggered by"),
+        ({"condition": "trigger", "id": "x"}, "uses a trigger"),
         ("not a condition at all {{", ""),
         (7, ""),
     ],
@@ -261,6 +261,37 @@ async def test_a_condition_with_a_fault_hides_only_its_page(
     (issue,) = ir.async_get(hass).issues.values()
     assert issue.translation_key == "condition_fault"
     assert problem in issue.translation_placeholders["problem"]
+
+
+async def test_a_name_that_nobody_knows_is_logged_once(hass, house, caplog):
+    """It was logged each second."""
+    await house.set_up(*pages("{{ something ~ '' == '' }}"))
+    for _ in range(60):
+        await fire(hass, house, 1)
+    assert caplog.text.count("'something' is undefined") == 1
+    assert rows(house)["Mine"].met
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        "{% set this = 1 %}{{ this == 1 }}",
+        "{{ 'this trigger' | length == 12 }}",
+        "{{ states.sensor.this is none }}",
+        "{% for trigger in [1] %}{{ trigger == 1 }}{% endfor %}",
+    ],
+)
+async def test_words_that_only_look_like_a_trigger(hass, house, template):
+    await house.set_up(*pages(template))
+    assert rows(house)["Mine"].met
+
+
+async def test_a_stored_template_with_a_trigger_is_never_asked(hass, house, caplog):
+    await house.set_up(*pages("{{ trigger.id == 'x' }}"))
+    await fire(hass, house, 130)
+    assert "is undefined" not in caplog.text
+    (issue,) = ir.async_get(hass).issues.values()
+    assert "trigger" in issue.translation_placeholders["problem"]
 
 
 # Names
@@ -382,6 +413,9 @@ async def test_the_form_over_the_network(hass, house, hass_client):
         ({"condition": "light.is_purple"}, "condition_fault", "light.is_purple"),
         ({"condition": "trigger", "id": "x"}, "condition_trigger", ""),
         ({"not": [{"condition": "trigger", "id": "x"}]}, "condition_trigger", ""),
+        ("{{ trigger.id == 'x' }}", "condition_trigger", ""),
+        ({"or": ["{{ is_state(this.entity_id, 'on') }}"]}, "condition_trigger", ""),
+        ({**WARM, "value_template": "{{ this.state }}"}, "condition_trigger", ""),
     ],
 )
 async def test_a_condition_that_cannot_be_used(hass, house, condition, error, problem):

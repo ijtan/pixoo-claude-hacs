@@ -9,6 +9,8 @@ from datetime import datetime, timedelta
 import re
 from typing import Any
 
+from jinja2 import Environment, TemplateError, meta
+
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, State, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
@@ -20,6 +22,8 @@ from homeassistant.helpers.condition import (
 from homeassistant.helpers.condition.models import ConditionChecker
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.selector import ConditionSelector
+from homeassistant.helpers.template import is_template_string
+from homeassistant.helpers.trace import suppress_template_error_logging_cv
 
 from .const import CONF_SHOW_ENTITY, CONF_SHOW_STATES
 
@@ -27,13 +31,17 @@ LOOK_EVERY = timedelta(seconds=1)
 """Only for conditions that change without a new state, such as a time."""
 
 DELETED = "It uses a device or an entity that was deleted"
+_TEMPLATES = Environment(
+    extensions=["jinja2.ext.loopcontrols", "jinja2.ext.do"], autoescape=True
+)
+"""Only to read templates. Home Assistant renders them."""
 _REGISTRY_ID = re.compile(r"\b[0-9a-f]{32}\b")
 """How the editor names the entity of a device. Of no use to people."""
 _ENTITY_ID = re.compile(r"(?<![\w.])[a-z0-9_]+\.[a-z0-9_]+(?![\w.])")
 
 
 class TriggerConditionError(HomeAssistantError):
-    """The condition "Triggered by" has no meaning on a page."""
+    """The condition needs a trigger, and a page has none."""
 
 
 class RawConditionSelector(ConditionSelector):
@@ -60,12 +68,21 @@ def _strings(data: Any) -> Iterable[str]:
             yield from _strings(value)
 
 
-def _has_trigger(data: Any) -> bool:
+def _needs_trigger(data: Any) -> bool:
+    """Return True for "Triggered by", and templates with what only automations have."""
     if isinstance(data, Mapping):
         return data.get("condition") == "trigger" or any(
-            _has_trigger(value) for value in data.values()
+            map(_needs_trigger, data.values())
         )
-    return isinstance(data, list | tuple) and any(map(_has_trigger, data))
+    if isinstance(data, list | tuple):
+        return any(map(_needs_trigger, data))
+    if not isinstance(data, str) or not is_template_string(data):
+        return False
+    try:
+        unknown = meta.find_undeclared_variables(_TEMPLATES.parse(data))
+    except TemplateError:
+        return False  # Home Assistant says better what is wrong with it
+    return not unknown.isdisjoint(("this", "trigger"))
 
 
 def named_entities(conditions: Any) -> set[str]:
@@ -126,8 +143,8 @@ def from_old_settings(
 
 async def async_validate(hass: HomeAssistant, conditions: Any) -> list[Any]:
     """Return conditions that can be used. Raises when they cannot."""
-    if _has_trigger(conditions):
-        raise TriggerConditionError("Triggered by only works in an automation")
+    if _needs_trigger(conditions):
+        raise TriggerConditionError("It uses a trigger, and a page has none")
     checked = ConditionSelector()(deepcopy(conditions))
     return await async_validate_conditions_config(hass, checked)
 
@@ -167,6 +184,7 @@ class PageCondition:
         self._checkers: list[ConditionChecker] = []
         self._stop: list[CALLBACK_TYPE] = []
         self._ready = False
+        self._looked = False
         self._named: frozenset[str] = frozenset()
         """Entity ids, and registry ids from the conditions of a device."""
         self.met = False
@@ -251,6 +269,7 @@ class PageCondition:
         """
         if self._ready:
             Context().run(self._look)
+            self._looked = True
 
     def _look(self) -> None:
         if self._was_deleted:
@@ -263,6 +282,8 @@ class PageCondition:
         met, problem = True, ""
         for checker in self._checkers:
             try:
+                # Home Assistant logs a name that it does not know, each time.
+                suppress_template_error_logging_cv.set(self._looked)
                 if checker.async_check() is False:
                     met, problem = False, ""
                     break

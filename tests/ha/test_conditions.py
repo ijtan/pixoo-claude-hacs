@@ -325,6 +325,31 @@ async def test_what_is_stored_is_what_was_entered(hass, house, condition):
     await hass.async_block_till_done()
 
 
+async def test_the_form_over_the_network(hass, house, hass_client):
+    """As the browser gets it, and sends it back."""
+    assert await async_setup_component(hass, "config", {})
+    await house.set_up(sensor("sensor.a", key="A"))
+    http = await hass_client()
+    url = "/api/config/config_entries/subentries/flow"
+    handler = {"handler": [house.entry.entry_id, "page"]}
+    menu = await (await http.post(url, json=handler)).json()
+    url = f"{url}/{menu['flow_id']}"
+    form = await (await http.post(url, json={"next_step_id": "sensors"})).json()
+    (when,) = [field for field in form["data_schema"] if field["name"] == "when"]
+    fields = {field["name"]: field for field in when["schema"]}
+    assert list(fields) == ["how_often", "every_minutes", "dwell", "only_if"]
+    assert fields["only_if"]["selector"] == {"condition": {}}
+    assert fields["every_minutes"]["visible"] == {
+        "field": "how_often",
+        "value": "minutes",
+    }
+    result = await (await http.post(url, json=filled(SOME_TIME, TEMPLATE))).json()
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+    stored = next(s for s in house.entry.subentries.values() if s.title == "New")
+    assert list(stored.data["only_if"]) == [SOME_TIME, TEMPLATE]
+
+
 @pytest.mark.parametrize(
     ("condition", "error", "problem"),
     [

@@ -526,6 +526,7 @@ def ends(show, since):
 
 async def test_a_finished_job_after_the_night(hass, home, show):
     await run_job(hass, home, simple("A"))
+    await home.wait(1200)
     light = {"entity_id": "light.panel_screen"}
     await hass.services.async_call("light", "turn_off", light, blocking=True)
     await home.state("sensor.printer", "idle")

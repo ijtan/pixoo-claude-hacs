@@ -2,51 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
+PAUSE = 600.0
 LASTED = 60.0
-"""A value that was good and is critical again takes over after this many seconds,
-also in the pause. So a short blip cannot hide a real alarm, and a value that flaps
-does not own the panel."""
-
-
-@dataclass(slots=True)
-class Share:
-    """Leaves the other pages and messages at least as much time as the alerts.
-
-    Each page may take over once. Then all wait until the others had as much time as
-    the alerts together. This holds for any number of pages and any settings.
-    """
-
-    _owed: float = 0.0
-    """Seconds that the others still get."""
-    _at: float = 0.0
-    _alert: bool = False
-    _lit: bool = False
-    _had: set[str] = field(default_factory=set)
-    """Pages that took over since the others last had their time."""
-
-    def update(self, alert: str | None, now: float, *, lit: bool = True) -> None:
-        """Hear which page has its alert on the panel from now on, if any."""
-        self._settle(now)
-        self._alert, self._lit = alert is not None, lit
-        if alert is not None:
-            self._had.add(alert)
-
-    def free_at(self, page: str, now: float) -> float:
-        """Return from when on a page may take over."""
-        self._settle(now)
-        return now + self._owed if page in self._had else now
-
-    def _settle(self, now: float) -> None:
-        passed, self._at = now - self._at, now
-        if self._alert:
-            self._owed += passed
-        elif self._lit:
-            self._owed = max(0.0, self._owed - passed)
-        if not self._alert and self._owed <= 1e-6:
-            self._owed = 0.0
-            self._had.clear()
+"""In the pause after a takeover, a value that was good and is critical again has to
+last this long. So a short blip cannot hide a real alarm, and a value that flaps does
+not own the panel."""
 
 
 @dataclass(slots=True)
@@ -56,10 +18,10 @@ class Alarm:
     since: float | None = None
     """When it became critical."""
     told: bool = False
-    """It took over since then."""
+    """It took over since then, so the next time is a repeat."""
     closed: bool = False
     """The user closed it. It is quiet until the value was good."""
-    rest_until: float = float("-inf")
+    told_at: float = float("-inf")
 
     def observe(self, critical: bool | None, now: float) -> None:
         """Take note of the value. None means that nobody knows it now."""
@@ -73,12 +35,13 @@ class Alarm:
         if self.since is None or self.closed:
             return None
         if self.told:
-            return self.rest_until if repeat else None
-        if not repeat:
-            return self.since
-        return max(self.since, min(self.rest_until, self.since + LASTED))
+            return self.told_at + repeat if repeat else None
+        return max(self.since, min(self.told_at + PAUSE, self.since + LASTED))
 
-    def tell(self, now: float, rest: float) -> None:
+    def tell(self, now: float) -> None:
         """Take note that everybody can see it."""
-        self.told = True
-        self.rest_until = now + rest
+        self.told, self.told_at = True, now
+
+    def forget(self) -> None:
+        """Take note that the panel was dark, so it is news again."""
+        self.told, self.told_at = False, float("-inf")

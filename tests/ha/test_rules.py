@@ -14,7 +14,7 @@ from custom_components.pixoo_claude.diagnostics import (
     async_get_config_entry_diagnostics,
 )
 from custom_components.pixoo_claude.jobs import JobSource
-from custom_components.pixoo_claude.line import LONGEST_WAIT, Level
+from custom_components.pixoo_claude.line import LONGEST_WAIT, Level, _rank
 from custom_components.pixoo_claude.pixelkit.model import (
     MessagePage,
     OverheadPage,
@@ -228,7 +228,7 @@ async def test_a_long_alert_leaves_time_for_the_pages(hass, home, show):
     await home.state("sensor.a", 80)
     await home.wait(4800)
     alerts = sum(show.seconds("A!", start))
-    assert alerts <= (home.clock.now() - start) / 2 + 60
+    assert alerts <= (home.clock.now() - start) / 2 + 600, "but for the first one"
 
 
 async def test_a_blip_does_not_hide_a_real_alarm(hass, home, show):
@@ -329,6 +329,97 @@ async def test_others_get_at_least_half_of_the_time(
     assert all(show.seconds(f"{name}!", start)[0] == seconds for name in names)
     assert show.seconds("Bins") == [10]
     assert sum(show.seconds("B", start)) > 0.05 * length
+
+
+@pytest.mark.parametrize("pages", [1, 3])
+@pytest.mark.parametrize("away", ["dark", "offline"])
+async def test_after_the_dark_every_red_value_is_new(hass, home, show, pages, away):
+    names = [f"R{number}" for number in range(pages)]
+    await set_up(hass, home, *(simple(n, critical=50) for n in names), simple("B"))
+    for name in names:
+        hass.states.async_set(f"sensor.{name.lower()}", "80")
+    await home.wait(60 * pages - 5)
+    worker = home.entry.runtime_data.controller
+    if away == "dark":
+        await worker.async_set_screen(False)
+    home.panel.offline = away == "offline"
+    await home.wait(8 * 3600)
+    home.panel.offline = False
+    if away == "dark":
+        await worker.async_set_screen(True)
+    count, start = len(home.panel.uploads), home.clock.now()
+    await home.wait(60 * pages + 40)
+    back = home.panel.uploads[count].at
+    assert back - start <= 26
+    alerts = [visit for visit in show.visits(back) if visit[2].endswith("!")]
+    assert [name for _, _, name in alerts] == [f"{name}!" for name in names]
+    assert show.name(home.painter.pages[home.panel.uploads[count].frames[0]]) == "R0!"
+    assert all(b[0] == a[1] for a, b in pairwise(alerts)), "one after another"
+
+
+@pytest.mark.parametrize("seconds", [15, 60, 600])
+@pytest.mark.parametrize("how", ["over", "closed", "in front"])
+async def test_a_message_that_gets_worse_comes_at_once(hass, home, show, seconds, how):
+    await set_up(hass, home, simple("A"), simple("B"))
+    for _ in range(2):  # the second one is a repeat already
+        await act(hass, "show_message", title="Door", duration=seconds)
+        await home.wait(seconds + 1 if how == "over" else seconds - 5)
+        if how == "closed":
+            await act(hass, "next_page")
+    await act(
+        hass, "show_message", title="door", text="!", duration=20, severity="critical"
+    )
+    await home.wait(2)
+    assert home.page.text == "!"
+
+
+@pytest.mark.parametrize("others", [0, 2])
+async def test_a_second_value_on_a_page_comes_at_once(hass, home, show, others):
+    names = [f"R{number}" for number in range(others)]
+    await set_up(
+        hass,
+        home,
+        sensor("sensor.x", key="X", critical=50),
+        sensor("sensor.y", key="Y", critical=50),
+        page("Both", "sensors", sensors=["X", "Y"]),
+        *(simple(name, critical=50) for name in names),
+        simple("B"),
+    )
+    for name in ["x", *map(str.lower, names)]:
+        hass.states.async_set(f"sensor.{name}", "80")
+    await home.wait(60 * (others + 1) + 5)
+    assert not show.names()[-1].endswith("!")
+    start = home.clock.now()
+    hass.states.async_set("sensor.y", "80")
+    await home.wait(1)
+    assert show.names()[-1] == "Both!"
+    await home.wait(70)
+    assert show.seconds("Both!", start) == [60]
+
+
+@pytest.mark.parametrize(
+    ("on", "off", "repeat", "most"),
+    [
+        (2, 8, 10, 0.02),
+        (2, 8, 0, 0.02),
+        (30, 30, 10, 0.08),
+        (30, 30, 1, 0.08),
+        (61, 1, 10, 0.55),
+    ],
+)
+async def test_a_flapping_sensor_does_not_own_the_panel(
+    hass, home, show, on, off, repeat, most
+):
+    await set_up(
+        hass, home, simple("A", critical=50), simple("B"), alert_cooldown=repeat
+    )
+    start = home.clock.now()
+    while home.clock.now() < start + 3600:
+        hass.states.async_set("sensor.a", "80")
+        await home.wait(on)
+        hass.states.async_set("sensor.a", "10")
+        await home.wait(off)
+    assert sum(show.seconds("A!", start)) <= most * (home.clock.now() - start)
 
 
 @pytest.mark.parametrize("severity", ["info", "critical"])
@@ -968,13 +1059,15 @@ class Visit:
     name: str
     reason: str
     event: str
-    level: int
-    waiting: int
+    level: tuple[int, bool]
+    """The second part says that it is a new alarm."""
+    waiting: tuple[int, bool]
+    repeat: bool
     seconds: float = 0.0
 
 
 async def half_an_hour(hass, home, chance, seconds, repeat):
-    """Let everything happen at random. Return (visits, messages, presses)."""
+    """Let everything happen at random. Return (visits, messages, presses, alarms)."""
     sky = Sky(hass, home)
     session = usage_entity(hass, "session_usage_percent", state="10")
     hass.states.async_set("sensor.printer", "idle")
@@ -1003,12 +1096,23 @@ async def half_an_hour(hass, home, chance, seconds, repeat):
         if "leak" in name:
             level = Level.CRITICAL
         ready = director._line._ready(now)
-        waiting = max((item.level for item in ready), default=-1)
-        visits.append(Visit(now, name, slot.reason, slot.event, level, waiting))
+        repeat = any(item.repeat for item in ready if item.event == slot.event)
+        rank = level, level == Level.CRITICAL and not repeat
+        waiting = max((_rank(item) for item in ready), default=(-1, False))
+        visits.append(Visit(now, name, slot.reason, slot.event, rank, waiting, repeat))
         original(slot, now)
 
     director.shown = shown
-    messages, presses = {}, []
+    messages, presses, alarms, red = {}, [], [], {}
+
+    def set_value(name, value):
+        """Change a sensor, and note from when until when it is critical."""
+        hass.states.async_set(f"sensor.{name.lower()}", value)
+        if value == "95":
+            red.setdefault(name, home.clock.now())
+        elif name in red:
+            alarms.append((name, red.pop(name), home.clock.now()))
+
     happenings = ["a", "b", "c", "message", "message", "leak", "usage", "job", "plane"]
     happenings += ["again", "again", "again leak"]
     end = home.clock.now() + 1800
@@ -1017,9 +1121,9 @@ async def half_an_hour(hass, home, chance, seconds, repeat):
         title = f"{len(messages)}"
         match chance.choice([*["quiet"] * 6, *happenings, "page", "next"]):
             case "a":
-                hass.states.async_set("sensor.a", chance.choice(["10", "60", "95"]))
+                set_value("A", chance.choice(["10", "60", "95"]))
             case "b" | "c" as name:
-                hass.states.async_set(f"sensor.{name}", chance.choice(["10", "95"]))
+                set_value(name.upper(), chance.choice(["10", "95"]))
             case "again" | "again leak" as title:
                 critical = "critical" if "leak" in title else "info"
                 await act(
@@ -1051,12 +1155,12 @@ async def half_an_hour(hass, home, chance, seconds, repeat):
                 presses.append(now)
                 await act(hass, "next_page")
         await sky.fly(chance.choice([1, 3, 10, 30]))
-    for name in "abc":
-        hass.states.async_set(f"sensor.{name}", "10")
+    for name in "ABC":
+        set_value(name, "10")
     await sky.fly(400)
     for visit, after in pairwise(visits):
         visit.seconds = after.at - visit.at
-    return visits[:-1], messages, presses
+    return visits[:-1], messages, presses, alarms
 
 
 @pytest.mark.parametrize("seed", range(10))
@@ -1065,23 +1169,39 @@ async def test_whatever_happens_the_rules_hold(hass, home, seed):
     # The usual settings, and odd ones.
     seconds, repeat = (60, 10) if seed < 4 else (
         chance.choice([5, 20, 60, 300]), chance.choice([0, 1, 5]))  # fmt: skip
-    visits, messages, presses = await half_an_hour(hass, home, chance, seconds, repeat)
+    visits, messages, presses, alarms = await half_an_hour(
+        hass, home, chance, seconds, repeat
+    )
     shown = {}
     for visit in visits:
         assert visit.level >= visit.waiting, f"{visit} covers something higher"
         shown[visit.name] = shown.get(visit.name, 0) + visit.seconds
 
     length = visits[-1].at - visits[0].at
-    alerts = sum(visit.seconds for visit in visits if visit.reason == "critical")
-    assert alerts <= length / 2 + 3 * seconds, "all alerts together"
-    for title in ("again", "again leak"):
-        assert shown.get(title, 0) <= length / 2 + 20
+    repeats = sum(visit.seconds for visit in visits if visit.repeat)
+    assert repeats <= length / 2 + max(seconds, 45), "all repeats together"
+
+    # A new alarm waits only for alarms that are new too. After a takeover a value
+    # that was good has to last for a minute, so only the others are looked at.
+    for name, start, end in alarms:
+        own = [v.at for v in visits if v.name == name and v.reason == "critical"]
+        if any(start - 600 < at < start for at in own):
+            continue
+        shown_at = min([end, *(at for at in own if at >= start)])
+        late = sum(
+            min(shown_at, visit.at + visit.seconds) - max(start, visit.at)
+            for visit in visits
+            if visit.level != (Level.CRITICAL, True)
+            and visit.at < shown_at
+            and visit.at + visit.seconds > start
+        )
+        assert late <= 5, f"{name} turned red at {start}"
 
     for title, (sent, duration) in messages.items():
         if title not in shown:
             # Only when more important or earlier things took all of ten minutes.
             wait = [v for v in visits if sent < v.at < sent + LONGEST_WAIT]
-            assert all(visit.level >= Level.EVENT for visit in wait), title
+            assert all(visit.level[0] >= Level.EVENT for visit in wait), title
             continue
         first = next(visit.at for visit in visits if visit.name == title)
         assert first >= sent, "in order of arrival, and only once"
@@ -1098,7 +1218,9 @@ async def test_whatever_happens_the_rules_hold(hass, home, seed):
         short = visit.seconds < SHORTEST_PIECE - 0.01
         end = visit.at + visit.seconds
         pressed = any(end - 1.5 <= press <= end + 0.1 for press in presses)
-        if short and not pressed and visit.reason != "radar":
+        # A job page has nothing to show any more some time after the end.
+        gone = visit.reason == "radar" or (visit.name, visit.event) == ("Printer", "")
+        if short and not pressed and not gone:
             assert after.level > visit.level or visit.reason == "show_page", visit
 
     # The round never changes its order: B and D are always there and take turns.
@@ -1109,6 +1231,6 @@ async def test_whatever_happens_the_rules_hold(hass, home, seed):
         waited = 0.0
         for visit in visits:
             waited = 0.0 if visit.name == name else waited
-            if visit.level == -1 and visit.name != name:
+            if visit.level[0] == -1 and visit.name != name:
                 waited += visit.seconds
             assert waited < 180, f"{name} got no turn, at {visit.at}"

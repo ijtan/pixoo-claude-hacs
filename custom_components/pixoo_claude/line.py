@@ -52,6 +52,10 @@ def _always(_now: float) -> bool:
     return True
 
 
+def _rank(item: Item) -> tuple[Level, bool]:
+    return item.level, item.level is Level.CRITICAL and not item.repeat
+
+
 @dataclass(slots=True, eq=False)
 class Item:
     """One thing that comes in front of the rotation."""
@@ -78,6 +82,9 @@ class Item:
     """When it is over, for what happens at one moment only."""
     aircraft: str = ""
     """Which one, for a radar or an overhead page."""
+    severity: int = 0
+    repeat: bool = False
+    """It was shown before. All repeats together get at most half of the time."""
     seen: bool = False
     critical_before: float = 0.0
     """How long critical things had been in front when it arrived."""
@@ -90,6 +97,7 @@ class Item:
         self.key, self.event, self.seen = old.key, old.event, old.seen
         self._used, self._since = old._used, old._since
         self._share_from = old._share_from
+        self.repeat = old.repeat
 
     @property
     def is_on(self) -> bool:
@@ -159,8 +167,10 @@ class Line:
         """Start empty."""
         self._items: list[Item] = []
         self._events = 0
-        self._rest_until: dict[str, float] = {}
-        """Until when a source that had its time lets the others go first."""
+        self._had: dict[str, tuple[float, int]] = {}
+        """Sources that had their time: until when that counts, and the severity."""
+        self._repeats_from = float("-inf")
+        """Repeats wait until the others had as much time as the last one."""
         self._critical = 0.0
         self._critical_since: float | None = None
         """How long critical things were in front."""
@@ -169,9 +179,9 @@ class Line:
         """Let something come in front when it is its turn.
 
         A newer event of the same source is news about the same thing: it takes the
-        place of the older one, with the time that is left. Otherwise somebody who
-        sends a message every few seconds would own the panel. When nobody could
-        read it in that time, it waits behind the others.
+        place of the older one, with the time that is left. When nobody could read
+        it in that time, or the older one had its time, it is a repeat. If it is
+        worse now, it is new.
         """
         now = item.created
         self._events += 1
@@ -180,23 +190,35 @@ class Line:
         old = next(
             (it for it in reversed(self._items) if it.source == item.source), None
         )
-        if old is not None and (
-            old.level is not item.level or item.level < Level.EVENT
-        ):
-            self._items = [it for it in self._items if it.source != item.source]
-        elif old is not None and (
-            not old.seen or item.seconds - old.spent(now) >= SHORTEST_ALERT
-        ):
-            item.go_on_from(old)
-            self._items[self._items.index(old)] = item
-            return
+        if old is not None and old.level is not item.level:
+            self.remove(old, now)
+        elif old is not None and item.level < Level.EVENT:
+            self._items.remove(old)
+        elif old is not None:
+            if not old.seen or item.seconds - old.spent(now) >= SHORTEST_ALERT:
+                item.go_on_from(old)
+                self._items[self._items.index(old)] = item
+                return
+            item.repeat = item.severity <= old.severity
+        until, severity = self._had.get(item.source, (now, 0))
+        item.repeat |= now < until and item.severity <= severity
         self._items.append(item)
 
     def remove(self, item: Item, now: float) -> None:
-        """Drop something. The same may come again, but the others go first."""
+        """Drop something."""
         self._items.remove(item)
-        if item.seen and item.level >= Level.EVENT:
-            self._rest_until[item.source] = now + item.spent(now)
+        if not item.seen or item.level < Level.EVENT:
+            return
+        spent = item.spent(now)
+        if item.repeat:
+            self._repeats_from = now + spent
+        if item.reason is Reason.CRITICAL:
+            return  # its sensors know whether it is a repeat
+        _, severity = self._had.get(item.source, (now, 0))
+        self._had[item.source] = (
+            now + max(LONGEST_WAIT, spent),
+            max(severity, item.severity),
+        )
 
     def of(self, level: Level) -> list[Item]:
         """Return what is there of one level."""
@@ -214,8 +236,8 @@ class Line:
                 )
             ):
                 self.remove(item, now)
-        self._rest_until = {
-            source: until for source, until in self._rest_until.items() if until > now
+        self._had = {
+            source: known for source, known in self._had.items() if known[0] > now
         }
         # A repeat arrives when it may come, so it interrupts nothing of its level.
         ready = self._ready(now)
@@ -233,16 +255,14 @@ class Line:
         return item.created + LONGEST_WAIT + behind
 
     def _ready(self, now: float) -> list[Item]:
-        """Return all but the repeats of what has its time now, or just had it."""
-        begun = {item.source for item in self._items if item.seen}
+        """Return what may be in front now: all but repeats that have to wait."""
+        begun = [item for item in self._items if item.seen]
+        busy = now < self._repeats_from or any(item.repeat for item in begun)
+        sources = {item.source for item in begun}
         return [
             item
             for item in self._items
-            if item.seen
-            or (
-                item.source not in begun
-                and now >= self._rest_until.get(item.source, now)
-            )
+            if item.seen or not (item.source in sources or (item.repeat and busy))
         ]
 
     def first(self, now: float) -> Item | None:
@@ -259,8 +279,9 @@ class Line:
             for items in (self._items, ready):
                 items.remove(events[0])
                 items.append(events[0])
-        # Of equals the first one is returned, and that is the oldest.
-        return max(ready, key=lambda item: item.level, default=None)
+        # A new alarm waits for no repeat. Of equals the first is returned, and that
+        # is the oldest.
+        return max(ready, key=_rank, default=None)
 
     def is_busy(self, now: float) -> bool:
         """Return whether something goes before an aircraft."""
@@ -291,7 +312,7 @@ class Line:
         """Return when something is over, or another one goes first."""
         times = [item.next_change(now) for item in self._items]
         times += [self._late_at(item, now) for item in self._items]
-        times += self._rest_until.values()
+        times.append(self._repeats_from)
         events = [item for item in self._ready(now) if item.level is Level.EVENT]
         if len(events) > 1 and events[0].is_on:
             times.append(now + events[0].share_left(now))

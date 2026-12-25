@@ -293,7 +293,7 @@ async def test_alert_that_comes_back_and_stays_takes_over_soon(hass, home):
     assert 72 <= moments[1] <= 74
 
 
-async def test_one_takeover_counts_for_the_whole_page(hass, home):
+async def test_a_second_value_on_a_page_in_front(hass, home):
     for name in "ab":
         hass.states.async_set(f"sensor.{name}", "10")
     await home.set_up(sensor("sensor.a", critical=60), sensor("sensor.b", critical=60))
@@ -301,12 +301,13 @@ async def test_one_takeover_counts_for_the_whole_page(hass, home):
     await home.wait(35)
     await home.state("sensor.b", 80)
     await home.wait(10)
-    assert home.page.highlight
+    await home.wait(40)
+    assert home.page.highlight, "it has its full time too"
     await home.wait(10)
-    assert not home.page.highlight, "b does not make it longer"
-    await home.wait(500)
-    assert len(takeovers(home, 0)) == 1, "nor does it take over by itself"
-    await home.wait(60)
+    assert not home.page.highlight
+    await home.wait(480)
+    assert len(takeovers(home, 0)) == 1, "and does not take over once more"
+    await home.wait(40)
     assert len(takeovers(home, 0)) == 2, "ten minutes after the first, for both"
 
 

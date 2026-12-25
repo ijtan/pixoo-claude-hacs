@@ -7,12 +7,13 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
 import logging
+from math import inf
 from typing import Any
 
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
-from .alarms import Alarm, Share
+from .alarms import Alarm
 from .clock import ClockSource
 from .conditions import PageCondition
 from .const import (
@@ -132,7 +133,6 @@ class SensorNews:
 
     alarms: dict[str, Alarm] = field(default_factory=dict)
     severity: dict[str, Severity] = field(default_factory=dict)
-    share: Share = field(default_factory=Share)
     amber_rest_until: dict[str, float] = field(default_factory=dict)
     """For each page."""
 
@@ -243,7 +243,7 @@ class Director:
 
     def stop(self) -> None:
         """Let go of the conditions, and stop the time of finished jobs."""
-        self.went_dark(self._now())
+        self._lit.stop(self._now())
         for page in self._pages:
             if page.condition is not None:
                 page.condition.stop()
@@ -535,16 +535,11 @@ class Director:
     def _alarm(self, sensor: SensorSource) -> Alarm:
         return self._news.alarms.setdefault(sensor.config.key, Alarm())
 
-    def _alert_time(
-        self, page: PageSource, red: Iterable[SensorSource], now: float
-    ) -> float | None:
+    def _alert_time(self, red: Iterable[SensorSource]) -> float | None:
         """Return from when on one of these critical values takes over, if any."""
         repeat = 60 * float(self.options[CONF_ALERT_COOLDOWN])
         times = [self._alarm(sensor).due(repeat) for sensor in red]
-        due = min((time for time in times if time is not None), default=None)
-        if due is None:
-            return None
-        return max(due, self._news.share.free_at(page.key, now))
+        return min((time for time in times if time is not None), default=None)
 
     def _still_red(self, page: PageSource, now: float) -> bool | None:
         """Return whether an alert is still needed. None when nobody knows."""
@@ -559,6 +554,7 @@ class Director:
         This looks at the present only, and only when the panel can show it. What
         came and went while the screen was off or away leaves nothing behind.
         """
+        seconds = float(self.options[CONF_ALERT_SECONDS])
         alerts = {
             item.key: item
             for item in self._line.of(Level.CRITICAL)
@@ -571,37 +567,42 @@ class Director:
                 for sensor in self._red_sensors(page, now)
                 if sensor.config.key not in taken
             ]
-            if (item := alerts.get(page.key)) is not None:
-                # One takeover counts for all of them, if there is time to see it.
-                if item.is_on and item.left(now) >= SHORTEST_ALERT:
-                    self._tell([s for s in red if not self._alarm(s).told], now)
-            elif (due := self._alert_time(page, red, now)) is None or due > now:
+            new = [sensor for sensor in red if not self._alarm(sensor).told]
+            taken |= {sensor.config.key for sensor in red}
+            item = alerts.get(page.key)
+            if item is not None and item.is_on:
+                if new:
+                    # It is on the panel already. It only gets its full time.
+                    item.seconds, item.repeat = item.spent(now) + seconds, False
+                    self._tell(new, now)
                 continue
-            else:
+            is_new = (self._alert_time(new) or inf) <= now
+            if item is not None:
+                item.repeat &= not is_new
+            elif (self._alert_time(red) or inf) <= now:
                 self._line.add(
                     Item(
                         Level.CRITICAL,
                         Reason.CRITICAL,
                         f"{Reason.CRITICAL}:{page.key}",
                         page.key,
-                        float(self.options[CONF_ALERT_SECONDS]),
+                        seconds,
                         partial(self._alert_page, page),
                         now,
                         is_true=partial(self._still_red, page),
                         on_shown=partial(self._alert_shown, page),
                         waits=True,
+                        repeat=not is_new,
                     )
                 )
-            taken |= {sensor.config.key for sensor in red}
 
     def _alert_shown(self, page: PageSource, now: float) -> None:
         self._tell(self._red_sensors(page, now), now)
 
     def _tell(self, sensors: Iterable[SensorSource], now: float) -> None:
         """Take note that critical values are on the panel."""
-        rest = 60 * float(self.options[CONF_ALERT_COOLDOWN])
         for sensor in sensors:
-            self._alarm(sensor).tell(now, rest)
+            self._alarm(sensor).tell(now)
 
     def _bring_jobs_forward(self, now: float) -> None:
         """Show once how a job ended. This waits for a panel that is off."""
@@ -815,6 +816,7 @@ class Director:
                 seconds,
                 lambda _now: page,
                 now,
+                severity=int(page.severity),
             )
         )
 
@@ -880,7 +882,6 @@ class Director:
         if slot is None:
             self._on_panel = None
             self._line.shown("", now)
-            self._news.share.update(None, now, lit=self._dark_since is None)
         return Scene(slot, self._next_change(now, ends, slot))
 
     def _often(self, page: PageSource, now: float) -> Often:
@@ -894,8 +895,6 @@ class Director:
         self._dark_since = None
         self._lit.start(now)
         item = self._line.shown(slot.event, now)
-        critical = slot.reason == Reason.CRITICAL
-        self._news.share.update(slot.key if critical else None, now)
         if slot.event:
             self._rotation.covered(now)
             if any(page.key == slot.key for page in self._pages):
@@ -913,7 +912,8 @@ class Director:
         self._lit.stop(now)
         self._rotation.covered(now)
         self._line.shown("", now)
-        self._news.share.update(None, now, lit=False)
+        for alarm in self._news.alarms.values():
+            alarm.forget()
         if self._dark_since is None:
             self._dark_since = now
 
@@ -1034,8 +1034,7 @@ class Director:
             for outlook in self._outlooks.values()
         ]
         times += [
-            self._alert_time(page, self._red_sensors(page, now), now)
-            for page in self._pages
+            self._alert_time(self._red_sensors(page, now)) for page in self._pages
         ]
         times += [turn_ends, self._line.next_change(now)]
         if slot is not None and (clock := self._clocks.get(slot.key)) is not None:

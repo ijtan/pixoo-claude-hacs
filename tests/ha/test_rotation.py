@@ -5,7 +5,7 @@ import random
 
 import pytest
 
-from custom_components.pixoo_claude.alarms import LASTED, Alarm, Share
+from custom_components.pixoo_claude.alarms import LASTED, PAUSE, Alarm
 from custom_components.pixoo_claude.line import (
     FAIR_SHARE,
     SHORTEST_ALERT,
@@ -307,17 +307,61 @@ def test_a_newer_one_of_the_same_source_takes_the_place():
 
 
 @pytest.mark.parametrize("level", [Level.EVENT, Level.CRITICAL])
+@pytest.mark.parametrize("sources", ["a", "abc"])
 @pytest.mark.parametrize("every", [1, 4, 10, 25])
 @pytest.mark.parametrize("seconds", [15, 60])
-def test_a_source_that_repeats_itself_gets_half_of_the_time(level, every, seconds):
+def test_all_repeats_together_get_half_of_the_time(level, sources, every, seconds):
     desk = Desk()
-    for _ in range(3600 // every):
-        desk.add(level, "a", seconds)
+    for _ in range(7200 // every):
+        for name in sources:
+            desk.add(level, name, seconds)
         desk.go(every)
-    took = sum(b - a for (a, name), (b, _) in pairwise(desk.seen) if name == "a")
-    assert 0.25 * desk.now <= took <= 0.5 * desk.now + seconds
-    pauses = [b - a for (a, name), (b, _) in pairwise(desk.seen) if name == "-"]
-    assert min(pauses) >= seconds - 1
+    took = sum(b - a for (a, name), (b, _) in pairwise(desk.seen) if name in sources)
+    first = seconds * len(sources)
+    assert 0.25 * desk.now <= took <= 0.5 * desk.now + first + seconds
+
+
+def test_a_repeat_waits_for_nothing_after_a_quiet_time():
+    """Somebody rings again."""
+    desk = Desk()
+    desk.add(Level.EVENT, "a", 15)
+    desk.go(20)
+    desk.add(Level.EVENT, "a", 15)
+    desk.go(20)
+    assert desk.seen == [(0, "a"), (15, "-"), (20, "a"), (35, "-")]
+
+
+@pytest.mark.parametrize("shown", [3, 60, 600])
+def test_what_gets_worse_is_new(shown):
+    desk = Desk()
+    for _ in range(3):  # until it has to wait
+        desk.add(Level.EVENT, "a", shown)
+        desk.go(shown + 1)
+    desk.add(Level.CRITICAL, "a", 10, severity=2)
+    start = desk.now
+    desk.go(1)
+    assert desk.line.on_panel.level is Level.CRITICAL
+    assert desk.line.on_panel.created == start
+    desk.go(20)
+    for severity in (0, 2):  # it goes up and down
+        desk.add(
+            Level.CRITICAL if severity else Level.EVENT, "a", 10, severity=severity
+        )
+    assert all(item.repeat for item in desk.line._items)
+
+
+def test_a_new_alarm_waits_for_no_repeat():
+    desk = Desk()
+    for _ in range(2):
+        desk.add(Level.CRITICAL, "a", 60)
+        desk.go(61)
+    desk.go(60)
+    desk.add(Level.CRITICAL, "a", 60)
+    desk.go(10)
+    desk.add(Level.CRITICAL, "n", 60)
+    desk.go(200)
+    assert desk.order.endswith("ana-")
+    assert desk.seen[-3][0] == desk.seen[-4][0] + 10
 
 
 def test_a_repeated_message_lets_the_others_through():
@@ -332,13 +376,14 @@ def test_a_repeated_message_lets_the_others_through():
 
 def test_a_repeat_interrupts_nothing_of_its_level():
     desk = Desk()
-    desk.add(Level.CRITICAL, "x", 20)
-    desk.go(21)
-    desk.add(Level.CRITICAL, "x", 20)
-    desk.go(17)
-    desk.add(Level.CRITICAL, "y", 20)
+    for _ in range(2):
+        desk.add(Level.EVENT, "x", 20)
+        desk.go(21)
+    desk.add(Level.EVENT, "x", 20)  # has to wait until 61
+    desk.go(10)
+    desk.add(Level.EVENT, "y", 20)
     desk.go(60)
-    assert desk.seen == [(0, "x"), (20, "-"), (38, "y"), (58, "x"), (78, "-")]
+    assert desk.seen[-3:] == [(52, "y"), (72, "x"), (92, "-")]
 
 
 def test_news_too_late_to_read_waits_for_its_own_turn():
@@ -348,7 +393,7 @@ def test_news_too_late_to_read_waits_for_its_own_turn():
     desk.add(Level.EVENT, "b", 10)
     desk.add(Level.EVENT, "a", 15)
     desk.go(60)
-    assert desk.seen == [(0, "a"), (15, "b"), (25, "-"), (30, "a"), (45, "-")]
+    assert desk.seen == [(0, "a"), (15, "b"), (25, "a"), (40, "-")]
 
 
 def test_old_news_is_dropped():
@@ -392,51 +437,37 @@ def test_what_is_no_longer_true_leaves_after_a_moment():
 # When a critical value takes over
 
 
-@pytest.mark.parametrize("pages", [1, 2, 5, 20])
-@pytest.mark.parametrize("seconds", [5, 60, 3600])
-def test_alerts_never_get_more_than_half_of_the_time(pages, seconds):
-    """All want to take over all the time."""
-    share, now, took = Share(), 0.0, 0.0
-    alert, until = None, 0.0
-    step = seconds / 5
-    while now < 60 * pages * seconds:
-        if alert is None or now >= until:
-            free = [p for p in map(str, range(pages)) if share.free_at(p, now) <= now]
-            before, alert = alert, free[0] if free else None
-            until = now + seconds
-            if alert != before or alert is not None:
-                share.update(alert, now)
-        took += step if alert else 0
-        now += step
-    assert 0.4 * now <= took <= 0.5 * now + pages * seconds
-
-
 def test_an_alarm_repeats_and_can_be_closed():
     alarm = Alarm()
     alarm.observe(True, 100)
-    assert alarm.due(600) == 100
-    alarm.tell(100, 600)
-    assert alarm.due(600) == 700
+    assert alarm.due(300) == 100
+    alarm.tell(100)
+    assert alarm.due(300) == 400
+    assert alarm.due(0) is None, "only once"
     alarm.observe(None, 200)
-    assert alarm.due(600) == 700, "nobody knows, so nothing changes"
+    assert alarm.due(300) == 400, "nobody knows, so nothing changes"
     alarm.closed = True
-    assert alarm.due(600) is None
-    alarm.observe(False, 300)
-    alarm.observe(True, 310)
-    assert alarm.due(600) == 310 + LASTED, "it lasts, so it is no blip"
-    alarm.observe(False, 5000)
-    alarm.observe(True, 5010)
-    assert alarm.due(600) == 5010
+    assert alarm.due(300) is None
 
 
-def test_an_alarm_without_repeat():
+@pytest.mark.parametrize("repeat", [0, 60, 600])
+def test_a_value_that_was_good_is_new(repeat):
     alarm = Alarm()
     alarm.observe(True, 100)
-    alarm.tell(100, 0)
-    assert alarm.due(0) is None
-    alarm.observe(False, 110)
-    alarm.observe(True, 120)
-    assert alarm.due(0) == 120
+    alarm.tell(100)
+    alarm.closed = True
+    alarm.observe(False, 300)
+    alarm.observe(True, 310)
+    assert alarm.due(repeat) == 310 + LASTED, "it lasts, so it is no blip"
+    alarm.observe(False, 660)
+    alarm.observe(True, 670)
+    assert alarm.due(repeat) == 100 + PAUSE
+    alarm.observe(False, 5000)
+    alarm.observe(True, 5010)
+    assert alarm.due(repeat) == 5010
+    alarm.tell(5010)
+    alarm.forget()
+    assert alarm.due(repeat) == 5010, "after the dark it is news"
 
 
 # Anything at any time

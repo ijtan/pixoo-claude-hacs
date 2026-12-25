@@ -34,20 +34,21 @@ _SEAS = (
     (-0.62, -0.42, 0.14), (-0.22, -0.36, 0.24),
 )  # fmt: skip
 """The dark plains of the moon, seen with its north above: right, up and reach."""
-_CRATER = (-0.14, -0.70, 0.07)
 _STARS = ((4, 9), (9, 47), (3, 30), (59, 5), (55, 49), (61, 24))
 _PARTS = (-0.25, 0.25)
 """Each lamp is looked at in four places, so round edges look round."""
 
-type Look = Callable[[float, float], Colour]
+type Surface = Callable[[float, float], Colour]
 """The colour of a point on a disc with radius 1: right and up."""
+type Cover = Callable[[float, float, Colour], Colour]
+"""What night or an eclipse makes of the colour of a point."""
 
 
 def draw(canvas: Canvas, page: MoonPage, theme: Theme) -> None:
     """Draw the moon with a word about it, or what is left of the sun."""
     shade = page.shade
     if shade is not None and shade.sun:
-        _disc(canvas, _SUN_Y, _SUN_R, _sun(shade, theme))
+        _disc(canvas, _SUN_Y, _SUN_R, lambda _right, _up: theme.sun, _hidden(shade))
         _outline(canvas, shade, theme)
         _name(canvas, _SUN_NAME_Y, "ECLIPSE", _covered(shade), theme)
         text, font = fit("NEVER LOOK AT IT", (SMALL,), SAFE.w)
@@ -55,7 +56,7 @@ def draw(canvas: Canvas, page: MoonPage, theme: Theme) -> None:
         return
     for x, y in _STARS:
         canvas.put(x, y, dim(theme.muted, 0.7))
-    _disc(canvas, _MOON_Y, _MOON_R, _moon(page, theme))
+    _disc(canvas, _MOON_Y, _MOON_R, _plains(page, theme), _dark(page, theme))
     if shade is not None:
         _name(canvas, _FOOT_Y, "ECLIPSE", _covered(shade), theme)
     elif page.rises:
@@ -89,21 +90,27 @@ def _name(canvas: Canvas, y: int, word: str, value: str, theme: Theme) -> None:
     canvas.rightward(SAFE.right, y + MEDIUM.height - font.height, text, font, theme.ink)
 
 
-def _disc(canvas: Canvas, middle: float, radius: float, look: Look) -> None:
-    """Draw a round thing. Lamps on its edge are as bright as the part it covers."""
+def _disc(
+    canvas: Canvas, middle: float, radius: float, surface: Surface, cover: Cover
+) -> None:
+    """Draw a round thing. Lamps on an edge get a share of both sides."""
     first, last = int(middle - radius), int(middle + radius) + 1
     left = int(_MIDDLE - radius)
     for y, x in product(range(first, last + 1), range(left, SIZE - left)):
-        found = []
-        for down, along in product(_PARTS, _PARTS):
-            right, up = (x + along - _MIDDLE) / radius, (middle - y - down) / radius
-            inside = right * right + up * up <= 1
-            found.append(look(right, up) if inside else BLACK)
+        right, up = (x - _MIDDLE) / radius, (middle - y) / radius
+        points = [
+            (right + along / radius, up + above / radius)
+            for along, above in product(_PARTS, _PARTS)
+        ]
+        inside = [point for point in points if hypot(*point) <= 1]
+        if not inside:
+            continue
+        colour = surface(right, up)
+        found = [cover(*point, colour) for point in inside]
         red, green, blue = (
-            round(sum(part) / len(found)) for part in zip(*found, strict=True)
+            round(sum(part) / len(points)) for part in zip(*found, strict=True)
         )
-        if any((red, green, blue)):
-            canvas.put(x, y, (red, green, blue))
+        canvas.put(x, y, (red, green, blue))
 
 
 def _mix(one: Colour, other: Colour, share: float) -> Colour:
@@ -131,41 +138,47 @@ def _outline(canvas: Canvas, shade: Shade, theme: Theme) -> None:
             canvas.put(x, y, colour)
 
 
-def _moon(page: MoonPage, theme: Theme) -> Look:
-    """Return the colours of the moon: its plains, its night side and the shadow."""
-    lit, shade = _share(page.lit), page.shade
-    sunward, north = radians(page.sunward), radians(page.north)
-    sea, night, crater = dim(theme.moon, 0.6), theme.track, theme.ink
+def _plains(page: MoonPage, theme: Theme) -> Surface:
+    """Return what the moon looks like in full light."""
+    turned = radians(page.north)
+    c, s = cos(turned), sin(turned)
+    sea = dim(theme.moon, 0.6)
 
-    def look(right: float, up: float) -> Colour:
-        toward = right * sin(sunward) + up * cos(sunward)
-        across = right * cos(sunward) - up * sin(sunward)
+    def surface(right: float, up: float) -> Colour:
+        x, y = right * c - up * s, right * s + up * c
+        # Neighbours run together, so they look like plains and not like spots.
+        deep = sum(
+            max(0.0, 1 - ((x - a) ** 2 + (y - b) ** 2) / reach**2)
+            for a, b, reach in _SEAS
+        )
+        return _mix(theme.moon, sea, min(1.0, 1.7 * deep))
+
+    return surface
+
+
+def _dark(page: MoonPage, theme: Theme) -> Cover:
+    """Return the night side of the moon, and the shadow of the earth."""
+    lit, shade, turned = _share(page.lit), page.shade, radians(page.sunward)
+    c, s = cos(turned), sin(turned)
+
+    def cover(right: float, up: float, colour: Colour) -> Colour:
+        toward, across = right * s + up * c, right * c - up * s
         if toward < (1 - 2 * lit) * sqrt(max(0.0, 1 - across * across)):
-            return night
-        x = right * cos(north) - up * sin(north)
-        y = right * sin(north) + up * cos(north)
-        colour = theme.moon
-        if hypot(x - _CRATER[0], y - _CRATER[1]) < _CRATER[2]:
-            colour = crater
-        else:
-            # Neighbours run together, so they look like plains and not like spots.
-            deep = sum(
-                max(0.0, 1 - ((x - a) ** 2 + (y - b) ** 2) / c**2) for a, b, c in _SEAS
-            )
-            colour = _mix(colour, sea, min(1.0, 1.7 * deep))
+            return theme.track
         if shade is None or hypot(right - shade.right, up - shade.up) > shade.size:
             return colour
+        # Only light that went through the air around the earth gets there.
         red, green, blue = colour
         return round(red * 0.66), round(green * 0.26), round(blue * 0.12)
 
-    return look
+    return cover
 
 
-def _sun(shade: Shade, theme: Theme) -> Look:
-    """Return the colour of the sun, and black where the moon is before it."""
+def _hidden(shade: Shade) -> Cover:
+    """Return the moon before the sun."""
 
-    def look(right: float, up: float) -> Colour:
+    def cover(right: float, up: float, colour: Colour) -> Colour:
         hidden = hypot(right - shade.right, up - shade.up) <= shade.size
-        return BLACK if hidden else theme.sun
+        return BLACK if hidden else colour
 
-    return look
+    return cover

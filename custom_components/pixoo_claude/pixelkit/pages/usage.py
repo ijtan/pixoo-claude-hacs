@@ -231,7 +231,7 @@ def _half(canvas: Canvas, box: Box, face: _Face, theme: Theme) -> None:
         text, font = fit(face.word, (MEDIUM, SMALL), left)
         canvas.text(line.x, line.bottom - font.height, text, font, face.ink)
     elif face.warning:
-        _runs_out(canvas, line.x, line.bottom, left, face, theme)
+        _runs_out(canvas, line.x, line.bottom - SMALL.height, face, theme)
     elif face.time:
         time = fit_value(face.time, (MEDIUM, SMALL), left)
         time.draw(canvas, line.x, line.bottom - time.height, theme.ink, face.side)
@@ -329,7 +329,7 @@ def _tall(canvas: Canvas, box: Box, face: _Face, theme: Theme) -> None:
     value.draw(canvas, box.x, box.y + 9, face.ink, unit)
     line = box.y + 28
     if face.warning:
-        _runs_out(canvas, box.x, line + MEDIUM.height, box.w, face, theme)
+        _runs_out(canvas, box.x, line + 1, face, theme)
     elif face.time and not face.full:
         time = fit_value(face.time, (MEDIUM, SMALL), box.w)
         time.draw(canvas, box.x, line, theme.ink, face.side)
@@ -340,16 +340,12 @@ def _tall(canvas: Canvas, box: Box, face: _Face, theme: Theme) -> None:
     _bar(canvas, Box(box.x, box.y + 39, box.w, 5), face, theme)
 
 
-def _runs_out(
-    canvas: Canvas, x: int, bottom: int, width: int, face: _Face, theme: Theme
-) -> None:
-    """Draw the warning with its lower edge above ``bottom``."""
-    font = MEDIUM if MEDIUM.width(face.warning) <= width else SMALL
+def _runs_out(canvas: Canvas, x: int, y: int, face: _Face, theme: Theme) -> None:
+    """Draw the warning in the one size that fits next to every number."""
     word, _, day = face.warning.partition(" ")
-    y = bottom - font.height
-    canvas.text(x, y, word, font, theme.warn)
+    canvas.text(x, y, word, SMALL, theme.warn)
     # In two parts, because the gap is then one narrower and OUT MON fits half a page.
-    canvas.text(x + font.width(f"{word} "), y, day, font, theme.warn)
+    canvas.text(x + SMALL.width(f"{word} "), y, day, SMALL, theme.warn)
 
 
 def _name(
@@ -361,7 +357,7 @@ def _name(
     be taken for the day of the reset.
     """
     if face.warning:
-        _runs_out(canvas, x, y + SMALL.height, width, face, theme)
+        _runs_out(canvas, x, y, face, theme)
     else:
         draw_label(canvas, x, y, width, face.label, theme.muted)
 

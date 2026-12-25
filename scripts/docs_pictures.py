@@ -36,6 +36,8 @@ STRIPS = {
     "rain": ("rain-heavy", "rain-until", "rain-tomorrow"),
     "clock": ("clock", "clock-night", "clock-12-hours"),
     "weather": ("weather-day", "weather-evening", "weather-days"),
+    "moon": ("moon-full", "eclipse-moon", "eclipse-sun"),
+    "runs-out": ("usage-runs-out", "usage-runs-out-left", "usage-runs-out-four"),
     "photos": ("photo-lake", "photo-cat", "photo-night"),
     "messages": ("message-info", "message-word", "message-alert"),
 }

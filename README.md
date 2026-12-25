@@ -23,7 +23,7 @@
   <a href="https://github.com/ijtan/pixoo-claude-hacs/releases">Releases</a>
 </p>
 
-- **Claude and Codex**: how much of each limit is used, and when it resets.
+- **Claude and Codex**: how much of each limit is used, when it resets, and the day it runs out if you go on like this.
 - **Any sensor**: as a bar, big number, trend line, gauge, status or countdown.
 - **Alerts**: a critical value turns red and takes over the panel, again and again until it is good.
 - **You choose what is shown when**: a main page, pages every few minutes, and pages that only come when something happens. See [What is shown when](docs/guide.md#what-is-shown-when).
@@ -31,6 +31,7 @@
 - **Flights**: a radar of the aircraft around you, and the one that flies over.
 - **Rain**: when it starts or stops, shown only when rain or snow is near.
 - **Clock and weather**: the time, large, and the weather now, tonight and tomorrow.
+- **Moon**: as it looks from your home, once in the evening around full moon, and eclipses as they happen.
 - **Photos**: an album of Immich or a folder of your own, a different photo each time.
 - **Automations**: show a message or a page, turn the page, dim the screen.
 - **Local**: it talks to the panel over your own network. No Divoom account is needed.
@@ -85,7 +86,7 @@ These pages appear by themselves when one of these integrations is set up:
 - [Claude Usage](https://github.com/trickv/hass-claude-usage)
 - [Codex Usage](https://github.com/LucaFSmart/codex-usage)
 
-Bars turn amber from 75 % and red from 95 %. The white mark in the bar of the week shows how much of the week has passed. The page comes in front once when you pass 50, 75, 90, 95 and 100 %.
+Bars turn amber from 75 % and red from 95 %. The white mark in the bar of the week shows how much of the week has passed. The page comes in front once when you pass 50, 75, 90, 95 and 100 %. When a week is on course to be used up long before it resets, the page names the day, such as `OUT THU`. See [When the week runs out](docs/guide.md#when-the-week-runs-out).
 
 ## Sensors
 
@@ -103,7 +104,7 @@ Choose **Add page** to decide yourself what goes together. A page can hold up to
 
 ## Flights
 
-![Three panels: a radar with 5 aircraft, a radar with 40 aircraft, and an aircraft from Oslo to Berlin that is overhead](docs/images/flights.png)
+![Three panels: a radar with 5 aircraft, a radar with 40 aircraft, and an aircraft from London to New York that is overhead](docs/images/flights.png)
 
 With the [Flightradar24](https://github.com/AlexandrErohin/home-assistant-flightradar24) integration, a radar shows an aircraft coming, and then the one that flies over you. See [Flights](docs/guide.md#flights) in the guide.
 

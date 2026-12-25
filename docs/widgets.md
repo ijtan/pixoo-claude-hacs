@@ -144,6 +144,7 @@ Any widget works in any place. Where one does not suit, the nearest that does is
 | `severity`, `stale_s` | | As above |
 | `brand` | `claude` | `claude`, `codex`, or the name of an icon |
 | `owner` | | Name of the account. With two on one page, each gets a column |
+| `runs_out` | empty | Day on which it is used up, such as `Thu`. Drawn as `OUT THU` |
 
 `Flight`, in the `flights` of a radar page and the `flight` of an overhead page. All of it may be missing:
 
@@ -152,7 +153,7 @@ Any widget works in any place. Where one does not suit, the nearest that does is
 | `number`, `callsign` | The first one that is known is its name |
 | `airline`, `airline_code` | Name, and the IATA code that chooses the colours of the tail |
 | `aircraft_code`, `aircraft` | ICAO type such as `A20N`, and the full name in case there is none |
-| `origin`, `destination` | `{"code": "OSL", "city": "Oslo"}` |
+| `origin`, `destination` | `{"code": "LHR", "city": "London"}` |
 | `altitude_ft`, `climb_fpm`, `heading` | Feet, feet per minute, degrees |
 | `distance`, `bearing` | From home, in the unit of the page, and in degrees |
 
@@ -177,6 +178,7 @@ Pages and style:
 | `rain` | `title` (not drawn), `kind` (`rain`, `sleet`, `snow`, `hail`, `thunder`, or none when dry), `now` (then `time` is the end), `time` and `day` as text, `amount`, `unit`, `chance`, `heavy` (`null` is ordinary, false is light), `thunder`, `hours`, `dry_hours` |
 | `clock` | `title` (not drawn), `time`, `half` (`AM` or `PM`) and `date` as text, `passed` (how much of the day is over, 0 to 1), `light` (when the sun is up, as pairs of such parts), `temperature` |
 | `weather` | `title` (not drawn), `sky` (a condition of Home Assistant, such as `partlycloudy`), `night`, `temperature`, `ahead`: up to three of `label`, `sky`, `night`, `high`, `low` |
+| `moon` | `title` (not drawn), `lit` (0 to 1), `sunward` and `north` (where the light and the north of the moon are, in degrees clockwise from the top), `rises` (a clock time as text, while it is down), `shade`: an eclipse, with `right`, `up` and `size` of what covers it in radii of the disc, `covered` (0 to 1), and `sun` when it is the sun that is covered |
 | `photo` | `title` (not drawn), `picture`: the path of an image, from the folder of the JSON file. From Python it is the result of `photo.shrink` |
 | `message` | `title`, `text`, `icon`, `severity` |
 | `style` | `theme`, `clock` (text), `show_remaining`, `animate`, `show_dots` with `page_index` and `page_count` (a line along the bottom that shows which page this is) |

@@ -74,6 +74,22 @@ The time and date formats live in the frontend profile of a user. An integration
 
 `daylight.py` works out the sun for the home, once a day for the line and every 5 minutes for the moon.
 
+## When a week runs out
+`usage.py` draws a line from the last reset through what is used now. Three rules were tried on 50 recorded weeks: this line, the pace of the last 24 or 48 hours, and both together. No rule was clearly better, so the simplest one stayed. The limits matter more than the rule:
+- Of the weeks that did fill up, all were announced, half of them 30 hours or more ahead. Without limits a warning was also given in 12 of 21 weeks that lasted, with them in 3 of 21, one of which ended at 99 %.
+- The same weeks with everything counted 1.5 or 2 times, as if the limit were lower: 32 of 37 announced, and a wrong warning in 2 of 23.
+- The day named was right to within a day three times out of four at the real scale. People slow down when they see the end, which no line knows.
+- The day only changes when the estimate is 6 hours past midnight. Without that it went back and forth in half of its changes.
+
+## Moon
+`heavens.py` works out the sky from the location in Home Assistant, after Meeus, *Astronomical Algorithms*. It is pure and needs no network and no package. `moon.py` decides when that is worth a look.
+- Compared with Skyfield and the ephemeris DE421 for 15 places from 78° north to 78° south, 2026 to 2049: altitudes to 0.02°, the lit part to 0.01 %, the tilt to 0.1°, and the distance between sun and moon to 20 seconds of arc, a hundredth of their width. The moon rises within half a minute.
+- 283 eclipses in 15 years as seen from those places: start and end within 2 minutes, the covered part within 1 %. One that is less than 1 % covered, or up for only a few minutes, does not count.
+- "Dark" is a sun 4° below the horizon and "up" a moon 3° above it. Before 18:00 nobody is told, and after midnight it is another day.
+- What was in front is kept in the same file as the jobs, by its date. So a restart does not repeat it, and it waits for a panel that is off, but not until the next day.
+- Angles are drawn in steps of 5°, so the page changes a few times an hour.
+- The lit side, the way up and the time of rising tell roughly where somebody lives. `pixelkit` gets them, diagnostics do not.
+
 ## Photos
 `photos.py` reads any folder of Home Assistant's media sources. `pixelkit/photo.py` turns a file into 64x64 pixels.
 - The display never waits for a photo. One background task keeps two ready. When none came in time, the photo of longest ago is shown again. Of each photo only the 64x64 pixels are kept, and at most 14 of them.
@@ -97,6 +113,7 @@ The time and date formats live in the frontend profile of a user. An integration
 | `RainPage` | when rain or snow starts or stops. Has no turns while it stays dry |
 | `ClockPage` | the time, the date and the light of the day. No corner clock |
 | `WeatherPage` | the weather now and up to three days or nights to come |
+| `MoonPage` | the moon tonight, or an eclipse. Has no turns by default |
 | `PhotoPage` | a photo, already 64x64. No clock and no dots |
 | `MessagePage` | alerts and the `show_message` action |
 

@@ -742,6 +742,13 @@ class Director:
         """Return numbers about the photo pages for diagnostics."""
         return [source.describe() for source in self._photos.values()]
 
+    def describe_moons(self) -> list[dict[str, Any] | None]:
+        """Return what there is to see on the moon pages for diagnostics."""
+        return [
+            self._safely(source.title, source.describe)
+            for source in self._moons.values()
+        ]
+
     def describe(self) -> list[dict[str, Any]]:
         """Return the pages for diagnostics, and why each is shown or not."""
         now = self._now()

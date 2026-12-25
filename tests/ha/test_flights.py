@@ -83,10 +83,10 @@ class Plane:
             "airline_short": "Example Air",
             "airline_iata": "ZZ",
             "aircraft_code": "A20N",
-            "airport_origin_code_iata": "OSL",
-            "airport_origin_city": "Oslo",
-            "airport_destination_code_iata": "BER",
-            "airport_destination_city": "Berlin",
+            "airport_origin_code_iata": "LHR",
+            "airport_origin_city": "London",
+            "airport_destination_code_iata": "HND",
+            "airport_destination_city": "Tokyo",
             "latitude": round(lat, 4),
             "longitude": round(lon, 4),
             "altitude": 3000,
@@ -224,7 +224,7 @@ async def test_radar_is_shown_while_something_flies(hass, home, sky):
     (flight,) = radar.flights
     assert flight.distance == pytest.approx(36, abs=1.5)
     assert flight.bearing == pytest.approx(326, abs=3)
-    assert flight.origin.city == "Oslo"
+    assert flight.origin.city == "London"
     sky.planes = []
     await sky.fly(20)
     start = home.clock.now()
@@ -679,14 +679,14 @@ async def test_the_local_airport_is_found(hass, home, sky):
     here = {
         "airport_destination_latitude": lat,
         "airport_destination_longitude": lon,
-        "airport_origin_latitude": 60.1,
-        "airport_origin_longitude": 11.1,
+        "airport_origin_latitude": 51.5,
+        "airport_origin_longitude": -0.5,
     }
     sky.planes = [Plane("ZZ1", -3, 0, 90, extra=here)]
     await home.set_up(flights(sky))
     await sky.fly(20)
     over = [p for p in home.painter.pages.values() if isinstance(p, OverheadPage)]
-    assert {p.home for p in over} == {"BER"}
+    assert {p.home for p in over} == {"HND"}
 
 
 # The files around it

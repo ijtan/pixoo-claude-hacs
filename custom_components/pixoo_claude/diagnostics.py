@@ -54,4 +54,5 @@ async def async_get_config_entry_diagnostics(
         "panel": data.controller.describe(),
         "pages": data.director.describe(),
         "photos": data.director.describe_photos(),
+        "moons": data.director.describe_moons(),
     }

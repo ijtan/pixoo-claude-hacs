@@ -159,12 +159,24 @@ class MoonSource:
 
     def was_shown(self, what: str) -> None:
         """Hear that it was in front."""
-        seen = [what]
+        seen, local = [what], dt_util.now()
         eclipse = self.eclipse_now()
-        if eclipse is not None and eclipse.body is Body.MOON:
+        if (
+            eclipse is not None
+            and eclipse.body is Body.MOON
+            and local.hour >= EVENING_FROM
+        ):
             # The moon has been seen, so it does not come again after the eclipse.
-            seen.append(f"{dt_util.now():%Y-%m-%d} evening")
+            seen.append(f"{local:%Y-%m-%d} evening")
         self.seen.what = [*self.seen.what, *seen][-KEEP_SEEN:]
+
+    def describe(self) -> dict[str, Any]:
+        """Return what helps to find a fault. Times would tell where the home is."""
+        what = self.worth_a_look()
+        return {
+            "to_see": what.split()[-1] if what else None,
+            "was_in_front": what in self.seen.what if what else None,
+        }
 
     # The page
 

@@ -263,8 +263,8 @@ def test_random_job_pages() -> None:
 
 def random_flight(dice: random.Random, reach: float) -> Flight:
     """An aircraft of which any fact may be missing or odd."""
-    codes = ["", "N/A", "OSL", "WWW", "ENGM", "TOOLONG", "毛"]
-    names = [*LABELS, "N/A", "Santiago de Compostela", "San Jose / Alajuela (SJO)"]
+    codes = ["", "N/A", "LHR", "WWW", "EGLL", "TOOLONG", "毛"]
+    names = [*LABELS, "N/A", "Rio de Janeiro Galeao", "San Jose / Alajuela (SJO)"]
 
     def end() -> Airport:
         return Airport(dice.choice(codes), dice.choice(names))
@@ -300,7 +300,7 @@ def test_random_flight_pages() -> None:
         page = OverheadPage(
             "O",
             random_flight(dice, 5),
-            dice.choice(["", "OSL"]),
+            dice.choice(["", "LHR"]),
             dice.choice(["ft", "m", "?"]),
         )
         check(page, Style(clock=dice.choice(["", "16:42", "12:59 PM"])))

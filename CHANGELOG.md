@@ -2,6 +2,17 @@
 
 What changes for you in each version. Breaking changes come first. Small fixes in between are on the [Releases](https://github.com/ijtan/pixoo-claude-hacs/releases) page.
 
+## 2.4.0
+
+Your usage page tells you on which day the week runs out. Also new: the moon and eclipses.
+
+![A full moon, a red moon in an eclipse, and an eclipse of the sun on three panels](https://raw.githubusercontent.com/ijtan/pixoo-claude-hacs/main/docs/images/moon.png)
+
+### New
+
+- **When the week runs out**: `OUT THU` in amber means that at this pace your Claude or Codex week is used up on Thursday, long before it resets. It is only said once half of the week is used. You can switch it off under **Say when the week runs out** in the options. See the [guide](https://github.com/ijtan/pixoo-claude-hacs/blob/main/docs/guide.md#when-the-week-runs-out).
+- **Moon**: the moon as it looks from your home, once in the evening around full moon, or every evening. Eclipses of the sun and the moon come by themselves when they start and at their best. Choose **Add page**, then **Moon**. It needs no internet. See the [guide](https://github.com/ijtan/pixoo-claude-hacs/blob/main/docs/guide.md#moon).
+
 ## 2.3.0
 
 You choose how often each page shows, and what happens on a page comes in front. Also new: a clock and the weather.

@@ -360,6 +360,7 @@ async def test_minutes_are_asked_only_when_they_count(hass, home):
         ("rain", ["round", "minutes", "events"], "round"),
         ("photos", ["main", "round", "minutes", "idle"], "round"),
         ("clock", ["main", "round", "minutes"], "minutes"),
+        ("moon", ["round", "minutes", "events"], "events"),
         ("weather", ["main", "round", "minutes"], "minutes"),
         ("a new kind", ["main", "round", "minutes"], "round"),
     ],

@@ -4,7 +4,7 @@
 
 - [What is shown when](#what-is-shown-when)
 - [Sensors](#sensors) and their [alerts](#alerts)
-- [Pages](#pages), such as [flights](#flights), [rain](#rain), [photos](#photos), the [clock](#clock) and the [weather](#weather)
+- [Pages](#pages), such as [flights](#flights), [rain](#rain), [photos](#photos), the [clock](#clock), the [weather](#weather) and the [moon](#moon)
 - [Options](#options)
 - [Entities](#entities)
 
@@ -37,6 +37,7 @@ For example: a print as the main page with 30 seconds, your sensors every round,
 | Something that finishes | it is done, or it failed. After that it has normal turns for 10 minutes |
 | Rain | rain starts within the hour |
 | Flights | an aircraft will be overhead in 30 seconds: first the radar, then the aircraft |
+| Moon | it is dark and the moon is up, on evenings around full moon. Also when an eclipse starts, and at its best |
 
 For anything else, use an [automation](automations.md) with **Show page** or **Show message**.
 
@@ -117,6 +118,7 @@ Pages are optional: sensors without a page of their own share automatic pages. C
 | **Photos** | An album or folder, a different photo each time |
 | **Clock** | The time, large, with the date |
 | **Weather** | The weather now, tonight and tomorrow |
+| **Moon** | The moon as it looks from your home, once in the evening, and eclipses |
 
 Under **When and how long**, every page has [how often](#how-often) it is shown, its own seconds on screen, and conditions to [hide](#hide-a-page) it.
 
@@ -146,7 +148,7 @@ Under **Details** you can add an icon, an extra line such as the name of the pri
 
 ### Flights
 
-![Three panels: a radar with 5 aircraft, a radar with 40 aircraft, and an aircraft from Oslo to Berlin that is overhead](images/flights.png)
+![Three panels: a radar with 5 aircraft, a radar with 40 aircraft, and an aircraft from London to New York that is overhead](images/flights.png)
 
 This page needs the [Flightradar24](https://github.com/AlexandrErohin/home-assistant-flightradar24) integration. When an aircraft is about to fly over you, two things follow each other:
 
@@ -270,6 +272,31 @@ A new page comes every 60 minutes, which you can change under **How often**.
 
 If the weather entity goes away, the last forecast is used for up to 6 hours. After that the page is hidden until the entity is back.
 
+### Moon
+
+![Three panels: a full moon, a red moon in an eclipse that covers 68 %, and an eclipse of the sun that covers 75 %, with the words never look at it](images/moon.png)
+
+This is the moon as it stands in the sky at your home now: how much of it is lit, on which side, and which way up. From Sydney it is upside down compared with London, and near the equator it lies on its side.
+
+**Once in the evening** it comes in front for 30 seconds, as soon as it is dark and the moon is up, but not before 18:00. So in summer it comes later. When something else is in front or the panel is off, it waits, until midnight at the latest. It does not come twice, also not after a restart of Home Assistant.
+
+Below the moon is its name, or how much of it is lit. If you give the page turns or use the action **Show page**, you also see it by day. Then it says when the moon rises.
+
+| Setting | Default | What it does |
+|---|---|---|
+| **Evenings** | Around full moon | Three or four evenings in a row each month. **Every evening** has a break from about a week after full moon until new moon, because the moon then rises after midnight |
+| **Eclipses** | On | Shows eclipses that can be seen from your home |
+| **Time** | 24 hours | Or 12 hours with AM and PM, for the time when the moon rises |
+
+**An eclipse** comes in front when it starts and at its best. In between, the page has normal turns, so you can follow it. The number is how much of the disc is covered. Only what can be seen from your home counts, so most places have one or two in a year.
+
+> [!CAUTION]
+> Never look at the sun without eclipse glasses, also not when most of it is covered. The panel says so too.
+
+A new page is **Only when something happens**, and has no turns. In the far north and south there are weeks in summer without a dark evening, and so without a moon.
+
+Everything is worked out by Home Assistant itself, from its location under **Settings > System > General**. Nothing is asked from the internet. Clouds are not known: to hide the page then, use your weather under **Only show if**.
+
 ## Options
 
 Choose the gear on the integration page.
@@ -280,11 +307,22 @@ Choose the gear on the integration page.
 | **Codex usage page** | On | Appears by itself when the Codex Usage integration is installed |
 | **Claude and Codex on one page** | Off | Saves a page, with smaller text |
 | **Show what is left instead of what is used** | Off | Colours still follow what is used, so a nearly empty bar is red |
+| **Say when the week runs out** | On | For the week of Claude and Codex, see [below](#when-the-week-runs-out) |
 | **Seconds per page** | 8 | A page can have its own time |
 | **Sensors per automatic page** | 2 | For sensors that you did not put on a page |
 | **Hide usage pages that are not used** | Off | While nothing of their limits is used |
 
 With several accounts of the same service, each page is called after the name of the account's entry, such as `Claude Usage (Alex)`. Rename the entry to change it. Two accounts also fit on one page, with their names at the top. With three or more, each keeps its own page.
+
+### When the week runs out
+
+![Three panels where the week runs out: 71 % used and OUT THU below WEEK, the same with what is left, and Claude with Codex on one page](images/runs-out.png)
+
+**OUT THU** in amber means: if you go on like this, your week is used up on Thursday, long before it resets. It takes the place of the reset time, or on pages with small text that of the word WEEK.
+
+- It is a straight line from the last reset through what is used now. That is an estimate, so it names a day and no hour, and the day may change. Use less, and it goes away.
+- It is only said when at least half of the week is used, the first day is over, and it would run out two days or more before the reset. It is taken back when less than one day is left between the two.
+- It is only for the week of Claude and Codex. Your own usage pages do not say how long their period is.
 
 **Alerts**
 

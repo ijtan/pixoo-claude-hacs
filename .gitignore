@@ -19,3 +19,6 @@ __pycache__/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Written by Home Assistant when the blueprint tests run
+tests/testing_config/

@@ -40,14 +40,17 @@ For example: a print as the main page with 30 seconds, your sensors every round,
 
 For anything else, use an [automation](automations.md) with **Show page** or **Show message**.
 
-They wait for each other, in order. A long one lets the others go first after 30 seconds. An aircraft is only shown when nothing else is in front. After that your pages go on where they were.
+They wait for each other, in order. A long one lets the others go first after 30 seconds. What could not be shown for 10 minutes is dropped, not counting the time of something critical. After that your pages go on where they were.
+
+An aircraft is only shown when nothing else is in front. If something short covers it, it comes back when it is still overhead. The radar does not come back.
 
 ### What is critical
 
 A sensor past its [critical level](#alerts), and a message with severity critical. These go before everything else.
 
 - A sensor takes over for 60 seconds, and again every 10 minutes until it is good. In between, its page has its normal turns, in red. You can change both in the [options](#options).
-- Several red values on one page count as one.
+- Several red values on one page count as one. Alerts of several pages follow each other.
+- All alerts together get at most half of the time, whatever you set. So messages and the other pages always get through.
 - A value that was good and is red again takes over after a minute, so a value that flaps does not own the panel.
 - **Next page** closes it. Then it stays away until the value was good. It does nothing in the first 5 seconds, in case you pressed it for the page before.
 
@@ -55,7 +58,11 @@ A usage limit is never critical. It turns red, and comes in front when a level i
 
 ### Hide a page
 
-**Only show if** takes the same conditions as an automation, such as a time, a person who is home, or several together. The page is hidden unless all of them are met. Only a critical value is shown anyway.
+**Only show if** takes the conditions of an automation, such as a time, a person who is home, or several together. The page is hidden unless all of them are met. Only a critical value is shown anyway.
+
+- **Triggered by** is not possible, because a page has no trigger. Use an [automation](automations.md) with **Show page** instead.
+- If an entity in a condition does not exist, the page stays hidden and a repair tells you.
+- In a template, Home Assistant treats an entity that does not exist as unknown. There is no repair for that, and the page does what the template says.
 
 ### While the panel is off
 
@@ -146,7 +153,7 @@ This page needs the [Flightradar24](https://github.com/AlexandrErohin/home-assis
 - **The radar** comes about 30 seconds before. If the aircraft turns away, it leaves at once. Your home is in the middle. The nearest aircraft is drawn larger, with its route, flight number and distance below. The green number is how many there are.
 - **The aircraft overhead** is shown while it passes, for up to 30 seconds, once. Then your pages go on.
 
-Alerts, messages and all other events go first, and the aircraft does not come back after them. There are at least 2 minutes between two aircraft, so a busy airport does not own the panel. The same aircraft counts again after it was gone for 10 minutes.
+Alerts, messages and all other events go first. The aircraft comes back after them if it is still overhead. There are at least 2 minutes between two aircraft, so a busy airport does not own the panel. The same aircraft counts again after it was gone for 10 minutes.
 
 A new page is **Only when something happens**. If you want to see the radar more, choose **Every round** or **Every ... minutes** under **How often**. It then has turns while at least one aircraft is in the air within range.
 

@@ -30,10 +30,12 @@
 - **Jobs**: the time left of a print, a wash or a dishwasher run.
 - **Flights**: a radar of the aircraft around you, and the one that flies over.
 - **Rain**: when it starts or stops, shown only when rain or snow is near.
+- **Rain map**: the rain and lightning around you on a map of your area. Weather data by [RainViewer](https://www.rainviewer.com/).
 - **Clock and weather**: the time, large, and the weather now, tonight and tomorrow.
+- **Moon**: as it looks from your home, once in the evening around full moon, and eclipses as they happen.
 - **Photos**: an album of Immich or a folder of your own, a different photo each time.
 - **Automations**: show a message or a page, turn the page, dim the screen.
-- **Local**: it talks to the panel over your own network. No Divoom account is needed.
+- **Local**: it talks to the panel over your own network. No Divoom account is needed. Only the rain map asks an online service, and only if you add it. The guide says [what that service learns](docs/guide.md#what-goes-over-the-internet).
 
 <p align="center">
   <img src="docs/images/pages.gif" width="300" alt="Seven pages that follow each other: four devices, Claude, a room, a print, Claude with Codex, power use and an alert">
@@ -103,9 +105,15 @@ Choose **Add page** to decide yourself what goes together. A page can hold up to
 
 ## Flights
 
-![Three panels: a radar with 5 aircraft, a radar with 40 aircraft, and an aircraft from Oslo to Berlin that is overhead](docs/images/flights.png)
+![Three panels: a radar with 5 aircraft, a radar with 40 aircraft, and an aircraft from London to New York that is overhead](docs/images/flights.png)
 
 With the [Flightradar24](https://github.com/AlexandrErohin/home-assistant-flightradar24) integration, a radar shows an aircraft coming, and then the one that flies over you. See [Flights](docs/guide.md#flights) in the guide.
+
+## Rain map
+
+![Three panels: rain 15 km west of Sydney, rain over New York with a scale in miles, and lightning 28 km from Singapore](docs/images/rain-map.png)
+
+While rain or snow is near, this page shows it as the weather radar sees it, with your home in the middle and the coast, towns and rivers around it. The ring says how far it is. It works wherever RainViewer has a radar. See [Rain map](docs/guide.md#rain-map) in the guide.
 
 ## Themes
 

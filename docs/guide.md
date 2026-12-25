@@ -4,7 +4,7 @@
 
 - [What is shown when](#what-is-shown-when)
 - [Sensors](#sensors) and their [alerts](#alerts)
-- [Pages](#pages), such as [flights](#flights), [rain](#rain), [photos](#photos), the [clock](#clock) and the [weather](#weather)
+- [Pages](#pages), such as [flights](#flights), [rain](#rain), the [rain map](#rain-map), [photos](#photos), the [clock](#clock), the [weather](#weather) and the [moon](#moon)
 - [Options](#options)
 - [Entities](#entities)
 
@@ -36,7 +36,9 @@ For example: a print as the main page with 30 seconds, your sensors every round,
 | Usage limits | 50, 75, 90, 95 or 100 % is passed |
 | Something that finishes | it is done, or it failed. After that it has normal turns for 10 minutes |
 | Rain | rain starts within the hour |
+| Rain map | the radar sees rain or snow come near. Not both: see [below](#both-rain-pages) |
 | Flights | an aircraft will be overhead in 30 seconds: first the radar, then the aircraft |
+| Moon | it is dark and the moon is up, on evenings around full moon. Also when an eclipse starts, and at its best |
 
 For anything else, use an [automation](automations.md) with **Show page** or **Show message**.
 
@@ -66,7 +68,7 @@ A usage limit is never critical. It turns red, and comes in front when a level i
 
 ### While the panel is off
 
-What happens while the screen is off or the panel is away is not shown later. There are two exceptions: a value that is still critical, and a job that ended in the last 12 hours.
+What happens while the screen is off or the panel is away is not shown later. There are three exceptions: a value that is still critical, a job that ended in the last 12 hours, and the moon while it is still the same evening.
 
 You wonder why a page is there, or why not? See [Troubleshooting](troubleshooting.md#why-is-my-page-not-shown).
 
@@ -114,9 +116,11 @@ Pages are optional: sensors without a page of their own share automatic pages. C
 | **Something that finishes** | A print, a wash or a dishwasher run. It appears while the job runs and shows when it is done |
 | **Flights** | A radar while aircraft are near, and the one that flies over you |
 | **Rain** | When rain or snow starts or stops. Hidden while it stays dry |
+| **Rain map** | The rain that the weather radar sees around you, and lightning. Hidden while it is dry. Uses an online service |
 | **Photos** | An album or folder, a different photo each time |
 | **Clock** | The time, large, with the date |
 | **Weather** | The weather now, tonight and tomorrow |
+| **Moon** | The moon as it looks from your home, once in the evening, and eclipses |
 
 Under **When and how long**, every page has [how often](#how-often) it is shown, its own seconds on screen, and conditions to [hide](#hide-a-page) it.
 
@@ -146,7 +150,7 @@ Under **Details** you can add an icon, an extra line such as the name of the pri
 
 ### Flights
 
-![Three panels: a radar with 5 aircraft, a radar with 40 aircraft, and an aircraft from Oslo to Berlin that is overhead](images/flights.png)
+![Three panels: a radar with 5 aircraft, a radar with 40 aircraft, and an aircraft from London to New York that is overhead](images/flights.png)
 
 This page needs the [Flightradar24](https://github.com/AlexandrErohin/home-assistant-flightradar24) integration. When an aircraft is about to fly over you, two things follow each other:
 
@@ -198,6 +202,58 @@ An amount with a chance below 30 % does not count. If the forecast has no amount
 With an hourly forecast the page can tell the time. If there is only a forecast for whole days or for day and night, it says **today**, **tonight** or **tomorrow**, and a day counts from 1 mm.
 
 The forecast is read again every 10 minutes. If the weather entity goes away, the last one is used for up to 6 hours. The [action](automations.md) **Show page** also works in dry weather. Then the page says how long it stays dry.
+
+### Rain map
+
+![Three panels: rain 15 km west of Sydney, rain over New York with a scale in miles, and lightning 28 km from Singapore](images/rain-map.png)
+
+This page shows the rain that the weather radar sees around your home. It has its turns while rain or snow is near, and is hidden otherwise. When rain or snow comes near, it comes in front once, with a short film of up to 50 minutes before, so you see where it is going.
+
+- **The white square** in the middle is your home. North is up.
+- **The green ring** is as far from your home as the number in the corner says, 30 km for example. Rain inside it is near. The map goes on to about twice that distance.
+- **The map** is black for the sea, lakes and rivers, and grey for land. Towns are a lighter grey, so you can also find your way far from the coast.
+- **Rain** is dark blue when it is light, blue, or amber when it is heavy. Snow is pale.
+- **The line below** says how far away the nearest rain is, or **HERE**.
+
+| Setting | Default | What it does |
+|---|---|---|
+| **Near means within** | 30 km (20 mi) | From your home to the ring. A small distance shows more detail, a large one shows rain earlier |
+| **Lightning** | On if Blitzortung is set up | See [below](#lightning) |
+
+A new picture comes every 10 minutes and shows what the radar saw 5 to 15 minutes ago. Very light rain is left out, from about 0.3 mm in an hour downwards. So are small spots with hard edges, because radars in large cities see many that are no rain. A shower of less than about 6 km can therefore be missing until it grows. The [action](automations.md) **Show page** also works in dry weather.
+
+#### What goes over the internet
+
+> [!NOTE]
+> The rain map is the only page for which this integration itself asks a service on the internet. Without this page it asks none.
+
+The pictures come from [RainViewer](https://www.rainviewer.com/), which is free for personal and educational use and needs no account.
+
+- **RainViewer learns** your internet address, and which squares of the world map Home Assistant loads. At the usual distance a square is 150 to 300 km wide. Mostly it is one or two, but up to four when your home is near a corner, which tells more. Your exact location is not sent.
+- **How often**: one small list and these squares every 10 minutes, also while it is dry, but not while the panel is off.
+- **The land and the towns** are part of this integration. Nothing is asked for them.
+- **The image entity** of the panel shows this page too, with your home in the middle. Everybody who can log in to your Home Assistant can open it.
+
+If RainViewer does not answer, the page is hidden after half an hour at most and everything else goes on. After a day, a repair tells you.
+
+**Not every place has a radar.** When you add the page, it says so if RainViewer lists none that sees your home. The list is not exact, so you can add the page all the same.
+
+#### Lightning
+
+With the [Blitzortung](https://github.com/mrk-its/homeassistant-blitzortung) integration, the map also shows where lightning struck in the last 15 minutes: white at first, then fading to amber. The star is the nearest one of the last 5 minutes. The line below tells its distance when it is within 10 km or when no rain is near.
+
+A strike inside the ring gives the page its turns, but never brings it in front.
+
+> [!CAUTION]
+> This is no storm warning. Do not use it to protect people or things. Strikes can be missing, late or in the wrong place. Blitzortung is a project of volunteers for private use.
+
+This page only reads the sensors of that integration in your Home Assistant. It never contacts Blitzortung.
+
+#### Both rain pages
+
+The [rain](#rain) page knows from the forecast when rain will start. The rain map shows what falls now. You can have both on one panel. For the same rain only the first of them comes in front, mostly the forecast, and the other kind stays in its turns for 3 hours.
+
+Weather data by [RainViewer](https://www.rainviewer.com/). Lightning data by [Blitzortung.org](https://www.blitzortung.org/) and its contributors. Made with [Natural Earth](https://www.naturalearthdata.com/).
 
 ### Photos
 
@@ -269,6 +325,31 @@ A column shows rain when at least a quarter of that time is wet, and otherwise t
 A new page comes every 60 minutes, which you can change under **How often**.
 
 If the weather entity goes away, the last forecast is used for up to 6 hours. After that the page is hidden until the entity is back.
+
+### Moon
+
+![Three panels: a full moon, a red moon in an eclipse that covers 68 %, and an eclipse of the sun that covers 75 %, with the words never look at it](images/moon.png)
+
+This is the moon as it stands in the sky at your home now: how much of it is lit, on which side, and which way up. From Sydney it is upside down compared with London, and near the equator it lies on its side.
+
+**Once in the evening** it comes in front for 30 seconds, as soon as it is dark and the moon is up, but not before 18:00. So in summer it comes later. When something else is in front or the panel is off, it waits, until midnight at the latest. It does not come twice, also not after a restart of Home Assistant.
+
+Below the moon is its name, or how much of it is lit. If you give the page turns or use the action **Show page**, you also see it by day. Then it says when the moon rises.
+
+| Setting | Default | What it does |
+|---|---|---|
+| **Evenings** | Around full moon | Up to four evenings in a row each month. **Every evening** has a break from about a week after full moon until new moon, because the moon then rises after midnight |
+| **Eclipses** | On | Shows eclipses that can be seen from your home |
+| **Time** | 24 hours | Or 12 hours with AM and PM, which is the default if your country in Home Assistant mostly uses that. For the time when the moon rises |
+
+**An eclipse** comes in front when it starts and at its best, also in the middle of the night. In between, the page has normal turns, so you can follow it. The number is how much of the disc is covered. Only what can be seen from your home counts, so most places have one or two in a year.
+
+> [!CAUTION]
+> Never look at the sun without eclipse glasses, also not when most of it is covered. The panel says so too.
+
+A new page is **Only when something happens**, and has no turns. Far from the equator, summer evenings are dark late or not at all, and the full moon stays low. There you may see fewer moons in summer, or none for some weeks.
+
+Everything is worked out by Home Assistant itself, from its location under **Settings > System > General**. Nothing is asked from the internet. Clouds are not known: to hide the page then, use your weather under **Only show if**.
 
 ## Options
 

@@ -57,6 +57,7 @@ picture.still.save("office.png")   # a 64x64 Pillow image; picture.burst has the
 | `radar` | Aircraft within a range of home. The nearest is drawn as a small aircraft and named. In a crowd the dots shrink and lose their tails |
 | `overhead` | One aircraft: its route, the way it flies, type and altitude. Without a route its name takes that place |
 | `rain` | When rain or snow starts or stops, how much, and a bar for each hour. The time is the largest thing |
+| `rain_map` | Rain or snow around home on a map, with a ring for the distance, and lightning. Rain is the brightest thing on it, and coast and ring stay visible through it |
 | `clock` | The time in the largest digits there are, the date, and the day as a line with the sun on it |
 | `weather` | The weather now, and up to three days or nights to come. Without those it is written out |
 | `photo` | A photo from edge to edge, with nothing on it. It is cut to a square, made small in linear light, and gets a little more contrast, colour and edge |
@@ -152,7 +153,7 @@ Any widget works in any place. Where one does not suit, the nearest that does is
 | `number`, `callsign` | The first one that is known is its name |
 | `airline`, `airline_code` | Name, and the IATA code that chooses the colours of the tail |
 | `aircraft_code`, `aircraft` | ICAO type such as `A20N`, and the full name in case there is none |
-| `origin`, `destination` | `{"code": "OSL", "city": "Oslo"}` |
+| `origin`, `destination` | `{"code": "LHR", "city": "London"}` |
 | `altitude_ft`, `climb_fpm`, `heading` | Feet, feet per minute, degrees |
 | `distance`, `bearing` | From home, in the unit of the page, and in degrees |
 
@@ -175,8 +176,10 @@ Pages and style:
 | `radar` | `title` (not drawn), `flights`, `reach` (home to the outer ring), `unit` |
 | `overhead` | `title` (not drawn), `flight`, `home` (code of the local airport, drawn quieter), `altitude_unit` (`ft` or `m`) |
 | `rain` | `title` (not drawn), `kind` (`rain`, `sleet`, `snow`, `hail`, `thunder`, or none when dry), `now` (then `time` is the end), `time` and `day` as text, `amount`, `unit`, `chance`, `heavy` (`null` is ordinary, false is light), `thunder`, `hours`, `dry_hours` |
+| `rain_map` | `title` (not drawn), `city` (one of `examples/cities.json`), `clouds` (each a column, a row, how far it reaches to the side and up, and how strong it is, up to 1), `frames` (how many earlier pictures to play), `distance` (0 is here), `snow`, `strikes` (column, row, and age from 0 to 2), `star`, `strike_distance`, `reach` (home to the ring), `unit`. From Python it takes `ground`, `echoes` and `before`, with a byte for each lamp |
 | `clock` | `title` (not drawn), `time`, `half` (`AM` or `PM`) and `date` as text, `passed` (how much of the day is over, 0 to 1), `light` (when the sun is up, as pairs of such parts), `temperature` |
 | `weather` | `title` (not drawn), `sky` (a condition of Home Assistant, such as `partlycloudy`), `night`, `temperature`, `ahead`: up to three of `label`, `sky`, `night`, `high`, `low` |
+| `moon` | `title` (not drawn), `lit` (0 to 1), `sunward` and `north` (where the light and the north of the moon are, in degrees clockwise from the top), `rises` (a clock time as text, while it is down), `shade`: an eclipse, with `right`, `up` and `size` of what covers it in radii of the disc, `covered` (0 to 1), and `sun` when it is the sun that is covered |
 | `photo` | `title` (not drawn), `picture`: the path of an image, from the folder of the JSON file. From Python it is the result of `photo.shrink` |
 | `message` | `title`, `text`, `icon`, `severity` |
 | `style` | `theme`, `clock` (text), `show_remaining`, `animate`, `show_dots` with `page_index` and `page_count` (a line along the bottom that shows which page this is) |

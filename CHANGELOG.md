@@ -2,6 +2,21 @@
 
 What changes for you in each version. Breaking changes come first. Small fixes in between are on the [Releases](https://github.com/ijtan/pixoo-claude-hacs/releases) page.
 
+## 2.4.0
+
+See the rain around you on a map. Also new: the moon and eclipses.
+
+![Three panels: rain 15 km west of Sydney, rain over New York with a scale in miles, and lightning 28 km from Singapore](https://raw.githubusercontent.com/ijtan/pixoo-claude-hacs/main/docs/images/rain-map.png)
+
+![A full moon, a red moon in an eclipse, and an eclipse of the sun on three panels](https://raw.githubusercontent.com/ijtan/pixoo-claude-hacs/main/docs/images/moon.png)
+
+### New
+
+- **Rain map**: the rain and snow that the weather radar sees around your home, with the coast, towns and rivers of your area and a ring for the distance. It shows while rain is near and comes in front once when rain arrives. Choose **Add page**, then **Rain map**. With the Blitzortung integration it also shows lightning. See the [guide](https://github.com/ijtan/pixoo-claude-hacs/blob/main/docs/guide.md#rain-map).
+  - This page uses an online service. Weather data by [RainViewer](https://www.rainviewer.com/). It learns your internet address and roughly which area you look at. Without this page nothing changes.
+  - If you also have a rain page, only the first of the two comes in front for the same rain.
+- **Moon**: the moon as it looks from your home, once in the evening around full moon, or every evening. Eclipses of the sun and the moon come by themselves when they start and at their best. Choose **Add page**, then **Moon**. It needs no internet. See the [guide](https://github.com/ijtan/pixoo-claude-hacs/blob/main/docs/guide.md#moon).
+
 ## 2.3.0
 
 You choose how often each page shows, and what happens on a page comes in front. Also new: a clock and the weather.

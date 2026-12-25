@@ -1,11 +1,19 @@
-"""Invented photos for the examples. Drawn by code, so nobody owns or is in them."""
+"""Invented photos and weather for the examples.
+
+The photos are drawn by code, so nobody owns or is in them. The cities are real, and
+all the rain in them is not.
+"""
 
 from __future__ import annotations
 
+import base64
 from collections.abc import Callable, Sequence
 from io import BytesIO
+import json
 import math
+from pathlib import Path
 import random
+import zlib
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
@@ -145,3 +153,47 @@ def as_file(name: str) -> bytes:
     output = BytesIO()
     SCENES[name]().save(output, "PNG")
     return output.getvalue()
+
+
+# --- the rain map --------------------------------------------------------------
+
+CITIES = Path(__file__).resolve().parents[1] / "examples" / "cities.json"
+MAP = (64, 53)
+_STEPS = ((0.88, 3), (0.62, 2), (0.36, 1))
+"""From how much rain on it is heavy, ordinary and light."""
+
+
+def city(name: str) -> bytes:
+    """Return the ground around a city, as ``example_cities.py`` saved it."""
+    return zlib.decompress(base64.b64decode(json.loads(CITIES.read_text())[name]))
+
+
+def rain(
+    clouds: Sequence[Sequence[float]], *, snow: bool = False, ago: float = 0
+) -> bytes:
+    """Return the echoes of some clouds that drift to the north-east.
+
+    Each is a column and a row, how far it reaches to the side and up, and how strong
+    it is, up to about 1. ``ago`` is how many pictures of the radar earlier it was.
+    """
+    chance = random.Random(3)
+    waves = [
+        (chance.uniform(0.15, 0.5), chance.uniform(0.15, 0.5), chance.uniform(0, 6))
+        for _ in range(6)
+    ]
+    result = bytearray()
+    for y in range(MAP[1]):
+        for x in range(MAP[0]):
+            right, down = x + 3 * ago, y - ago
+            ragged = sum(math.sin(right * a + down * b + c) for a, b, c in waves)
+            amount = 0.05 * ragged + max(
+                (
+                    much
+                    * math.exp(-(((right - i) / wide) ** 2 + ((down - j) / high) ** 2))
+                    for i, j, wide, high, much in clouds
+                ),
+                default=-1.0,
+            )
+            echo = next((echo for least, echo in _STEPS if amount > least), 0)
+            result.append((0, 4, 4, 5)[echo] if snow else echo)
+    return bytes(result)

@@ -61,6 +61,24 @@ Look at the sensor **Current in area** of Flightradar24 in Home Assistant.
 
 It is hidden while no rain is near, which is within 3 hours unless you change **Look ahead**. Use the [action](automations.md) **Show page** to see it now. If that says there is nothing to show, the weather entity has no forecast at the moment. If the page says it stays dry while your weather app does not, lower **Counts as rain from** or look further ahead. See [Rain](guide.md#rain).
 
+## The rain map does not appear
+
+It is hidden while no rain is within the distance you set. Use the [action](automations.md) **Show page** to see it now. If that says there is nothing to show, download the diagnostics and look under `rain_maps`:
+
+- **`radar_covers_home` is false**: RainViewer lists no radar that sees your home. The page appears if it shows rain there all the same.
+- **`failures_in_a_row` is not 0**: RainViewer does not answer. The page tries again by itself, at least once an hour.
+- **`radar_age_s` is empty**: nothing was read yet. Wait a minute after a start.
+
+If it rains and the map says it does not, the rain may be too light, too small or too young. See [Rain map](guide.md#rain-map).
+
+## A repair says a page gets no radar pictures
+
+RainViewer did not answer for a day, or answers in another way than before. Check whether Home Assistant can reach the internet, and look for an update of this integration. The message goes away by itself when the pictures are back.
+
+## The moon does not appear
+
+It comes once in the evening, on three or four evenings around full moon, when it is dark and the moon is up. Look at **Evenings** on the page if you want it more often, and at **Settings > System > General** for the right location. Use the [action](automations.md) **Show page** to see it now. See [Moon](guide.md#moon).
+
 ## No photos appear
 
 Open the album under **Media** in Home Assistant.

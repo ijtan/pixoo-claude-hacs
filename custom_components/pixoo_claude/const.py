@@ -86,6 +86,8 @@ HISTORY_POINTS: Final = 60
 CONF_KIND: Final = "kind"
 CONF_TITLE: Final = "title"
 CONF_DWELL: Final = "dwell"
+CONF_HOW_OFTEN: Final = "how_often"
+CONF_EVERY_MINUTES: Final = "every_minutes"
 CONF_SHOW_ENTITY: Final = "show_entity"
 CONF_SHOW_STATES: Final = "show_states"
 CONF_SENSORS: Final = "sensors"
@@ -123,6 +125,7 @@ PHOTOS_IN_TURN: Final = "in_turn"
 PHOTOS_WHEN_IDLE: Final = "when_idle"
 
 MAX_PER_PAGE: Final = 4
+DEFAULT_EVERY_MINUTES: Final = 10.0
 DEFAULT_DONE_MINUTES: Final = 10
 DEFAULT_OVERHEAD_KM: Final = 1.0
 ALTITUDE_AUTO: Final = "auto"

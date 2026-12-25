@@ -5,13 +5,11 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
-from datetime import date, datetime, timedelta
 import re
 from typing import Any
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
-from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_COUNTS_LEFT,
@@ -33,16 +31,6 @@ CODEX_DOMAIN = "codex_usage"
 MILESTONE_REARM = 10
 """Points a meter must fall before the same milestone counts again."""
 
-WEEK = timedelta(days=7)
-FIRST_DAY = timedelta(days=1)
-"""So early in a week nobody can say how it goes on."""
-SAY_BEFORE = timedelta(days=2)
-"""A week that runs out this long before its reset is worth a word."""
-TAKE_BACK = timedelta(days=1)
-"""With less than this it is no longer said."""
-SAME_DAY = timedelta(hours=6)
-"""So far past midnight the estimate may go before another day is named."""
-
 
 @dataclass(frozen=True, slots=True)
 class MeterConfig:
@@ -56,8 +44,6 @@ class MeterConfig:
     brand: str = ""
     short: bool = True
     """A window of hours. Any use of it means someone is working right now."""
-    window: timedelta | None = None
-    """How long it lasts from reset to reset, when that is known."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -214,7 +200,6 @@ def find_accounts(hass: HomeAssistant, domain: str) -> tuple[AccountConfig, ...]
                 found.get(pace),
                 brand=brand,
                 short=index == 0,
-                window=WEEK if index else None,
             )
             for index, (label, usage, reset, pace) in enumerate(_METERS[domain])
             if usage in found
@@ -298,38 +283,6 @@ class Milestones:
         return False
 
 
-@dataclass(slots=True)
-class RunsOut:
-    """The day on which a meter will be used up, if that is long before its reset.
-
-    It is a straight line from the last reset through what is used now. Only half
-    a window and more counts, or a busy first day would sound the alarm.
-    """
-
-    day: date | None = None
-
-    def look(
-        self, used: float, resets: datetime, window: timedelta, now: datetime
-    ) -> None:
-        """Take note of the current number."""
-        start = resets - window
-        passed = now - start
-        if not FIRST_DAY <= passed < window or not WEEK_WORTH_SHOWING <= used < 100:
-            self.day = None
-            return
-        empty = start + passed * (100 / used)
-        if resets - empty < (SAY_BEFORE if self.day is None else TAKE_BACK):
-            self.day = None
-            return
-        today = dt_util.as_local(now).date()
-        near = {
-            dt_util.as_local(empty + shift).date()
-            for shift in (-SAME_DAY, timedelta(0), SAME_DAY)
-        }
-        if self.day not in near or self.day < today:
-            self.day = dt_util.as_local(empty).date()
-
-
 class UsageSource:
     """Follows the meters of one account."""
 
@@ -339,8 +292,6 @@ class UsageSource:
         config: AccountConfig,
         memory: Memory,
         full_at: float,
-        *,
-        tells_end: bool = True,
     ) -> None:
         """Pick up where a previous load left off."""
         self._hass = hass
@@ -354,11 +305,6 @@ class UsageSource:
             memory.keep(f"milestone:{config.key}:{index}", meter, Milestones)
             for index, meter in enumerate(config.meters)
         ]
-        self._runs_out = [
-            memory.keep(f"runs out:{config.key}:{index}", meter, RunsOut)
-            for index, meter in enumerate(config.meters)
-        ]
-        self._tells_end = tells_end
 
     def _used(self, meter: MeterConfig) -> float | None:
         value = number_of(self._hass, meter.entity_id)
@@ -373,7 +319,6 @@ class UsageSource:
         crossed = False
         for index, meter in enumerate(self.config.meters):
             used = self._used(meter)
-            self._look_ahead(index, used)
             if used is None:
                 continue
             last = self._last[index]
@@ -382,22 +327,6 @@ class UsageSource:
             last.at = state.last_reported if state else None
             crossed |= self._milestones[index].crossed(used)
         return crossed
-
-    def _look_ahead(self, index: int, used: float | None) -> None:
-        """Work out whether this window will be used up long before it ends."""
-        if used is None:
-            return
-        meter, runs_out = self.config.meters[index], self._runs_out[index]
-        resets = self._resets(meter)
-        if resets is None or meter.window is None:
-            runs_out.day = None
-        else:
-            runs_out.look(used, resets, meter.window, dt_util.utcnow())
-
-    def _resets(self, meter: MeterConfig) -> datetime | None:
-        if meter.reset_entity is None:
-            return None
-        return end_time(self._hass.states.get(meter.reset_entity))
 
     def meters(self) -> tuple[Meter, ...]:
         """Return what to draw."""
@@ -416,9 +345,12 @@ class UsageSource:
         if used:
             # At zero the window has not started, and some sources keep moving
             # its end forward.
-            target = self._resets(config)
+            target = end_time(
+                self._hass.states.get(config.reset_entity)
+                if config.reset_entity
+                else None
+            )
             resets = None if target is None else seconds_until(target)
-        day = self._runs_out[index].day if self._tells_end else None
         return Meter(
             label=config.label,
             used=used,
@@ -428,7 +360,6 @@ class UsageSource:
             stale_s=stale,
             brand=config.brand,
             owner=self.config.owners[index] if self.config.owners else "",
-            runs_out=f"{day:%a}" if day is not None and stale is None else "",
         )
 
     def in_use(self) -> bool:

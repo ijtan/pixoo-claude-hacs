@@ -31,8 +31,6 @@ CONF_HIGHLIGHTS: Final = "highlights"
 CONF_THEME: Final = "theme"
 CONF_PAGE_DOTS: Final = "page_dots"
 CONF_COMBINE_USAGE: Final = "combine_usage"
-# Entry options since 2.4.0
-CONF_RUNS_OUT: Final = "runs_out"
 
 DEFAULT_OPTIONS: Final[dict[str, object]] = {
     CONF_CLAUDE_ENABLED: True,
@@ -51,7 +49,6 @@ DEFAULT_OPTIONS: Final[dict[str, object]] = {
     CONF_SHOW_CLOCK: True,
     CONF_THEME: "dark",
     CONF_PAGE_DOTS: False,
-    CONF_RUNS_OUT: True,
 }
 
 # Sensor subentry, version 1.1

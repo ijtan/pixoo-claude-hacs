@@ -248,7 +248,6 @@ async def test_b17_options_work_while_the_panel_is_off(hass, home):
         "codex_enabled": True,
         "combine_usage": False,
         "invert": True,
-        "runs_out": False,
         "page_seconds": 12,
         "bars_per_page": 3,
         "cloud_when_idle": False,

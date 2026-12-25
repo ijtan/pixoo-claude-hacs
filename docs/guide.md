@@ -361,22 +361,11 @@ Choose the gear on the integration page.
 | **Codex usage page** | On | Appears by itself when the Codex Usage integration is installed |
 | **Claude and Codex on one page** | Off | Saves a page, with smaller text |
 | **Show what is left instead of what is used** | Off | Colours still follow what is used, so a nearly empty bar is red |
-| **Say when the week runs out** | On | For the week of Claude and Codex, see [below](#when-the-week-runs-out) |
 | **Seconds per page** | 8 | A page can have its own time |
 | **Sensors per automatic page** | 2 | For sensors that you did not put on a page |
 | **Hide usage pages that are not used** | Off | While nothing of their limits is used |
 
 With several accounts of the same service, each page is called after the name of the account's entry, such as `Claude Usage (Alex)`. Rename the entry to change it. Two accounts also fit on one page, with their names at the top. With three or more, each keeps its own page.
-
-### When the week runs out
-
-![Three panels where the week runs out: 71 % used and OUT THU below WEEK, the same with what is left, and Claude with Codex on one page](images/runs-out.png)
-
-**OUT THU** in amber means: if you go on like this, your week is used up on Thursday, long before it resets. It takes the place of the reset time, or on pages with small text that of the word WEEK.
-
-- It is a straight line from the last reset through what is used now. That is an estimate, so it names a day and no hour, and the day may change. Use less, and it goes away.
-- It is only said when at least half of the week is used, the first day is over, and it would run out two days or more before the reset. It is taken back when less than one day is left between the two.
-- It is only for the week of Claude and Codex. Your own usage pages do not say how long their period is.
 
 **Alerts**
 

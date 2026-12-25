@@ -7,7 +7,6 @@ from itertools import pairwise
 import math
 from typing import Any
 
-from layout_check import problems
 from pixelkit import THEME_NAMES, icons, render
 from pixelkit.canvas import Box, Canvas, Mark
 from pixelkit.model import (
@@ -784,61 +783,3 @@ def test_without_a_forecast_the_weather_is_a_word() -> None:
     assert "FOG" in words(WeatherPage("W", Sky.FOG, temperature=3))
     ahead = (Ahead("today", Sky.FOG, high=4),)
     assert "FOG" not in words(WeatherPage("W", Sky.FOG, temperature=3, ahead=ahead))
-
-
-# --- a week that runs out ----------------------------------------------------
-
-DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-
-
-def usage_layouts(day: str) -> dict[str, UsagePage]:
-    """Return a week that runs out in each way a usage page is divided."""
-    session = Meter("Session", 38, 16770)
-    week = Meter("Week", 71, 291600, 19, runs_out=day)
-    codex = Meter("Week", 45, 270000, -10, brand="codex", runs_out=day)
-    hours = Meter("5 hours", 12, 9000, brand="codex")
-    return {
-        "one": UsagePage("Claude", (week,)),
-        "two": UsagePage("Claude", (session, week)),
-        "three": UsagePage("Claude", (session, week, Meter("Extra", 12))),
-        "four": UsagePage("AI", (session, week, hours, codex)),
-        "many": UsagePage("AI", (session, week, Meter("Extra", 12), codex)),
-        "accounts": UsagePage(
-            "AI", (replace(week, owner="Alex"), replace(week, owner="Work"))
-        ),
-    }
-
-
-@pytest.mark.parametrize("left", [False, True])
-@pytest.mark.parametrize("day", DAYS)
-def test_a_week_that_runs_out_names_the_day_in_every_layout(
-    day: str, left: bool
-) -> None:
-    """Whole, in amber, and next to its own number."""
-    for name, page in usage_layouts(day).items():
-        style = Style(clock="16:42", show_remaining=left)
-        canvas = compose(page, style)
-        assert problems(canvas) == [], name
-        found = [mark for mark in canvas.marks if mark.what.endswith(day.upper())]
-        weeks = sum(bool(meter.runs_out) for meter in page.meters)
-        assert len(found) == weeks, name
-        assert {mark.colours[0] for mark in found} == {DARK.warn}, name
-        text = " ".join(words(page, style))
-        assert text.count("OUT") == weeks, name
-
-
-def test_a_full_or_old_week_does_not_run_out() -> None:
-    """It has something else to say."""
-    for week in (
-        Meter("Week", 100, 291600, runs_out="Thu"),
-        Meter("Week", 71, 291600, runs_out="Thu", stale_s=9000),
-        Meter("Week", None, runs_out="Thu"),
-    ):
-        assert "THU" not in " ".join(words(UsagePage("Claude", (week,))))
-
-
-def test_a_small_meter_keeps_its_reset_time() -> None:
-    """The warning takes the place of its name, not of the time."""
-    page = usage_layouts("Thu")["three"]
-    assert {"OUT", "THU", "3d", "SESSION"} <= set(words(page))
-    assert "WEEK" not in words(page)

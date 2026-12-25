@@ -35,7 +35,6 @@ from .const import (
     CONF_ONLY_IF,
     CONF_PAGE_DOTS,
     CONF_PAGE_SECONDS,
-    CONF_RUNS_OUT,
     CONF_SENSORS,
     CONF_SHOW_CLOCK,
     CONF_SHOW_ENTITY,
@@ -303,11 +302,7 @@ class Director:
         self, account: AccountConfig, memory: Memory, dwell: float
     ) -> PageSource:
         source = UsageSource(
-            self._hass,
-            account,
-            memory,
-            float(self.options[CONF_FLASH_THRESHOLD]),
-            tells_end=bool(self.options[CONF_RUNS_OUT]),
+            self._hass, account, memory, float(self.options[CONF_FLASH_THRESHOLD])
         )
         self._usage[account.key] = source
 

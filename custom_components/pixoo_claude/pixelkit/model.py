@@ -83,8 +83,6 @@ class Meter:
     brand: str = "claude"
     owner: str = ""
     """Name of the account, when there is more than one of the same brand."""
-    runs_out: str = ""
-    """Day on which it will be used up, such as "Thu", when that is before the reset."""
 
 
 @dataclass(frozen=True, slots=True)

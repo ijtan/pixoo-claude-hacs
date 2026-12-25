@@ -42,7 +42,6 @@
           "codex_enabled": "Codex usage page",
           "combine_usage": "Claude and Codex on one page",
           "invert": "Show what is left instead of what is used",
-          "runs_out": "Say when the week runs out",
           "page_seconds": "Seconds per page",
           "bars_per_page": "Sensors per automatic page",
           "cloud_when_idle": "Hide usage pages that are not used"
@@ -52,7 +51,6 @@
           "codex_enabled": "Appears by itself when the Codex Usage integration is installed.",
           "combine_usage": "Saves a page, with smaller text. Also works for two accounts of the same service.",
           "invert": "Colours still follow what is used, so a nearly empty bar is red.",
-          "runs_out": "OUT THU means that at this pace the week of Claude or Codex is used up on Thursday, at least a day before it resets. It is an estimate, and only shown once half of the week is used.",
           "page_seconds": "A page can have its own time.",
           "bars_per_page": "Sensors that you did not put on a page share automatic pages.",
           "cloud_when_idle": "Claude, Codex and your own usage pages are hidden while nothing of their limits is used. When no page is left, the panel shows its own Divoom channel."

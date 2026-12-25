@@ -46,13 +46,13 @@ An aircraft is only shown when nothing else is in front. If something short cove
 
 ### What is critical
 
-A sensor past its [critical level](#alerts), and a message with severity critical. These go before everything else. **A new alarm never waits; only repeats do.**
+A sensor past its [critical level](#alerts), and a message with severity critical. These go before everything else.
 
-- A sensor takes over for 60 seconds, and again every 10 minutes until it is good. In between, its page has its normal turns, in red. You can change both in the [options](#options).
-- Several new alarms follow each other. A second red value on a page that is in front already only makes it stay longer.
-- Repeats are the takeovers after the first one, and messages with the same title. Together they get at most half of the time. Red values are new again after the panel was off, and a message is new when it gets critical.
-- A value that was good for a moment has to be red for a minute before it takes over again, so a value that flaps does not own the panel.
-- **Next page** closes an alarm until the value was good. It does nothing in the first 5 seconds, in case you pressed it for the page before.
+- A new alarm never waits. It takes over for 60 seconds.
+- It repeats every 10 minutes while the value is red. In between, its page has its normal turns. You can change both in the [options](#options).
+- A value that flaps does not start again until it was red for a minute.
+
+**Next page** closes an alarm until the value was good. It does nothing in the first 5 seconds, in case you pressed it for the page before.
 
 A usage limit is never critical. It turns red, and comes in front when a level is passed.
 

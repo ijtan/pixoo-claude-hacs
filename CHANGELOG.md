@@ -11,7 +11,7 @@ You choose how often each page shows, and what happens on a page comes in front.
 > [!WARNING]
 > **The panel behaves differently.** Your pages and settings are kept.
 >
-> - **A critical value comes back** every 10 minutes until it is good, and when the panel was off. **Next page** closes it. Before, it took over once. You can change this under **Repeat every** in the options. A new alarm never waits; only repeats do.
+> - **A critical value comes back** every 10 minutes until it is good. Before, it took over once. **Next page** closes it. You can change this under **Repeat every** in the options.
 > - **Usage** also comes in front at 95 %, next to 50, 75, 90 and 100 %.
 > - **A value that turns amber** brings its page in front once, at most every 10 minutes.
 > - **Messages wait for each other** and for alerts. Before, a new message replaced the one on the panel. Now only one with the same title does, and it does not start the time again.

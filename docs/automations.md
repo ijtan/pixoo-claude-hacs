@@ -39,7 +39,7 @@ data:
 
 Only `title` is needed. Without `duration` a message stays 15 seconds. The severity sets the colour.
 
-Each message is shown once. Messages wait for each other, and a long one lets the others go first after 30 seconds. A newer one with the same title replaces the text of the older one and does not make it longer. So a message that counts something does not pile up. Sent again and again, it gets at most half of the time. A message with severity `critical` goes before everything else, and at once if its title is new or was less severe before. See [What is shown when](guide.md#what-is-shown-when).
+Each message is shown once. Messages wait for each other, and a long one lets the others go first after 30 seconds. A newer one with the same title replaces the text of the older one and does not make it longer. So a message that counts something does not pile up. Sent again and again, it gets at most half of the time. A message with severity `critical` goes before everything else. See [What is shown when](guide.md#what-is-shown-when).
 
 These are the names for `icon`:
 

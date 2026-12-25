@@ -145,6 +145,14 @@ def async_watch(
 
     @callback
     def registry_updated(event: Event[er.EventEntityRegistryUpdatedData]) -> None:
+        data = event.data
+        if (
+            data["action"] == "update"
+            and "entity_id" in data["changes"]
+            and data["entity_id"] in director.condition_entities
+        ):
+            # The condition of a device follows its entity, but only from a start on.
+            hass.config_entries.async_schedule_reload(entry.entry_id)
         entity = er.async_get(hass).async_get(event.data["entity_id"])
         if (entity is None and event.data["entity_id"] in director.entity_ids) or (
             entity is not None and entity.platform in (CLAUDE_DOMAIN, CODEX_DOMAIN)

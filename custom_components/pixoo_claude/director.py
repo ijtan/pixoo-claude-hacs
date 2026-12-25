@@ -12,7 +12,7 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
-from .alarms import Alarm
+from .alarms import Alarm, Share
 from .clock import ClockSource
 from .conditions import PageCondition
 from .const import (
@@ -132,6 +132,7 @@ class SensorNews:
 
     alarms: dict[str, Alarm] = field(default_factory=dict)
     severity: dict[str, Severity] = field(default_factory=dict)
+    share: Share = field(default_factory=Share)
     amber_rest_until: dict[str, float] = field(default_factory=dict)
     """For each page."""
 
@@ -222,6 +223,16 @@ class Director:
             if page.condition is not None:
                 found |= page.condition.entity_ids
         return frozenset(entity_id for entity_id in found if entity_id)
+
+    @property
+    def condition_entities(self) -> frozenset[str]:
+        """Return what the conditions of all pages look at."""
+        return frozenset(
+            entity_id
+            for page in self._pages
+            if page.condition is not None
+            for entity_id in page.condition.entity_ids
+        )
 
     async def async_start(self) -> None:
         """Begin to follow the conditions of the pages."""
@@ -524,11 +535,16 @@ class Director:
     def _alarm(self, sensor: SensorSource) -> Alarm:
         return self._news.alarms.setdefault(sensor.config.key, Alarm())
 
-    def _alert_time(self, red: Iterable[SensorSource]) -> float | None:
+    def _alert_time(
+        self, page: PageSource, red: Iterable[SensorSource], now: float
+    ) -> float | None:
         """Return from when on one of these critical values takes over, if any."""
         repeat = 60 * float(self.options[CONF_ALERT_COOLDOWN])
         times = [self._alarm(sensor).due(repeat) for sensor in red]
-        return min((time for time in times if time is not None), default=None)
+        due = min((time for time in times if time is not None), default=None)
+        if due is None:
+            return None
+        return max(due, self._news.share.free_at(page.key, now))
 
     def _still_red(self, page: PageSource, now: float) -> bool | None:
         """Return whether an alert is still needed. None when nobody knows."""
@@ -559,7 +575,7 @@ class Director:
                 # One takeover counts for all of them, if there is time to see it.
                 if item.is_on and item.left(now) >= SHORTEST_ALERT:
                     self._tell([s for s in red if not self._alarm(s).told], now)
-            elif (due := self._alert_time(red)) is None or due > now:
+            elif (due := self._alert_time(page, red, now)) is None or due > now:
                 continue
             else:
                 self._line.add(
@@ -583,9 +599,7 @@ class Director:
 
     def _tell(self, sensors: Iterable[SensorSource], now: float) -> None:
         """Take note that critical values are on the panel."""
-        if rest := 60 * float(self.options[CONF_ALERT_COOLDOWN]):
-            # The other pages get at least as much time as the alert.
-            rest = max(rest, 2 * float(self.options[CONF_ALERT_SECONDS]))
+        rest = 60 * float(self.options[CONF_ALERT_COOLDOWN])
         for sensor in sensors:
             self._alarm(sensor).tell(now, rest)
 
@@ -613,14 +627,13 @@ class Director:
     def _bring_aircraft_forward(self, now: float) -> None:
         """Show an aircraft that comes, and while it is overhead.
 
-        Only if nothing else is in front. This looks at the present only and nothing
-        waits for its turn: an aircraft that passed unseen is gone.
+        Only if nothing else is in front. An aircraft that was covered comes back if
+        it is still overhead then. The radar does not: it is only an announcement.
         """
         flying = next(iter(self._line.of(Level.AIRCRAFT)), None)
-        if self._line.of(Level.CRITICAL) or self._line.of(Level.EVENT):
-            if flying is not None:
-                self._line.remove(flying)
-                self._flights[flying.key].gave_way(flying.aircraft, now)
+        if self._line.is_busy(now):
+            if flying is not None and flying.reason is Reason.RADAR:
+                self._line.remove(flying, now)
             return
         if flying is not None and flying.reason is Reason.OVERHEAD:
             return
@@ -866,6 +879,8 @@ class Director:
             ends = self._rotation.turn_ends(turns)
         if slot is None:
             self._on_panel = None
+            self._line.shown("", now)
+            self._news.share.update(None, now, lit=self._dark_since is None)
         return Scene(slot, self._next_change(now, ends, slot))
 
     def _often(self, page: PageSource, now: float) -> Often:
@@ -879,6 +894,8 @@ class Director:
         self._dark_since = None
         self._lit.start(now)
         item = self._line.shown(slot.event, now)
+        critical = slot.reason == Reason.CRITICAL
+        self._news.share.update(slot.key if critical else None, now)
         if slot.event:
             self._rotation.covered(now)
             if any(page.key == slot.key for page in self._pages):
@@ -896,6 +913,7 @@ class Director:
         self._lit.stop(now)
         self._rotation.covered(now)
         self._line.shown("", now)
+        self._news.share.update(None, now, lit=False)
         if self._dark_since is None:
             self._dark_since = now
 
@@ -909,7 +927,7 @@ class Director:
             return
         if item.level is Level.CRITICAL and item.spent(now) < SHORTEST_ALERT:
             return  # pressed for what was there before
-        self._line.remove(item)
+        self._line.remove(item, now)
         if item.reason is Reason.CRITICAL:
             page = next(page for page in self._pages if page.key == item.key)
             for sensor in page.sensors:
@@ -924,7 +942,7 @@ class Director:
             name = page.name if page else "Message"
             content = self._safely(name, item.build, now)
             if content is None:
-                self._line.remove(item)
+                self._line.remove(item, now)
                 continue
             return self._slot(
                 item.key, name, content, order, item.reason, event=item.event
@@ -1016,7 +1034,8 @@ class Director:
             for outlook in self._outlooks.values()
         ]
         times += [
-            self._alert_time(self._red_sensors(page, now)) for page in self._pages
+            self._alert_time(page, self._red_sensors(page, now), now)
+            for page in self._pages
         ]
         times += [turn_ends, self._line.next_change(now)]
         if slot is not None and (clock := self._clocks.get(slot.key)) is not None:

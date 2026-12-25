@@ -5,7 +5,7 @@ import random
 
 import pytest
 
-from custom_components.pixoo_claude.alarms import LASTED, Alarm
+from custom_components.pixoo_claude.alarms import LASTED, Alarm, Share
 from custom_components.pixoo_claude.line import (
     FAIR_SHARE,
     SHORTEST_ALERT,
@@ -300,22 +300,71 @@ def test_the_page_somebody_asked_for_is_under_everything():
 
 def test_a_newer_one_of_the_same_source_takes_the_place():
     desk = Desk()
-    desk.line.add(item(Level.EVENT, "a", 10))
-    old = item(Level.EVENT, "b", 10)
-    desk.line.add(old)
-    desk.line.add(item(Level.EVENT, "c", 10))
-    desk.line.add(item(Level.EVENT, "b", 20))
+    for name, seconds in (("a", 10), ("b", 10), ("c", 10), ("b", 20)):
+        desk.add(Level.EVENT, name, seconds)
     desk.go(60)
     assert desk.seen == [(0, "a"), (10, "b"), (30, "c"), (40, "-")]
 
 
+@pytest.mark.parametrize("level", [Level.EVENT, Level.CRITICAL])
+@pytest.mark.parametrize("every", [1, 4, 10, 25])
+@pytest.mark.parametrize("seconds", [15, 60])
+def test_a_source_that_repeats_itself_gets_half_of_the_time(level, every, seconds):
+    desk = Desk()
+    for _ in range(3600 // every):
+        desk.add(level, "a", seconds)
+        desk.go(every)
+    took = sum(b - a for (a, name), (b, _) in pairwise(desk.seen) if name == "a")
+    assert 0.25 * desk.now <= took <= 0.5 * desk.now + seconds
+    pauses = [b - a for (a, name), (b, _) in pairwise(desk.seen) if name == "-"]
+    assert min(pauses) >= seconds - 1
+
+
+def test_a_repeated_message_lets_the_others_through():
+    desk = Desk()
+    for second in range(200):
+        desk.add(Level.EVENT, "a", 60)
+        if second == 5:
+            desk.add(Level.EVENT, "b", 10)
+        desk.go(1)
+    assert next(at for at, name in desk.seen if name == "b") == FAIR_SHARE
+
+
+def test_a_repeat_interrupts_nothing_of_its_level():
+    desk = Desk()
+    desk.add(Level.CRITICAL, "x", 20)
+    desk.go(21)
+    desk.add(Level.CRITICAL, "x", 20)
+    desk.go(17)
+    desk.add(Level.CRITICAL, "y", 20)
+    desk.go(60)
+    assert desk.seen == [(0, "x"), (20, "-"), (38, "y"), (58, "x"), (78, "-")]
+
+
+def test_news_too_late_to_read_waits_for_its_own_turn():
+    desk = Desk()
+    desk.add(Level.EVENT, "a", 15)
+    desk.go(12)
+    desk.add(Level.EVENT, "b", 10)
+    desk.add(Level.EVENT, "a", 15)
+    desk.go(60)
+    assert desk.seen == [(0, "a"), (15, "b"), (25, "-"), (30, "a"), (45, "-")]
+
+
 def test_old_news_is_dropped():
     desk = Desk()
-    desk.add(Level.CRITICAL, "x", 700)
+    for number in range(25):
+        desk.add(Level.EVENT, chr(97 + number), 30, waits=number == 24)
+    desk.go(900)
+    assert desk.order == "abcdefghijklmnopqrsty-", "ten minutes, and what may wait"
+
+
+def test_what_waits_for_something_critical_is_not_late():
+    desk = Desk()
+    desk.add(Level.CRITICAL, "x", 3000)
     desk.add(Level.EVENT, "a", 10)
-    desk.add(Level.EVENT, "b", 10, waits=True)
-    desk.go(800)
-    assert desk.order == "xb-"
+    desk.go(3100)
+    assert desk.order == "xa-"
 
 
 @pytest.mark.parametrize(("away", "left"), [(60, "ab"), (UNSEEN_LIMIT + 1, "b")])
@@ -341,6 +390,25 @@ def test_what_is_no_longer_true_leaves_after_a_moment():
 
 
 # When a critical value takes over
+
+
+@pytest.mark.parametrize("pages", [1, 2, 5, 20])
+@pytest.mark.parametrize("seconds", [5, 60, 3600])
+def test_alerts_never_get_more_than_half_of_the_time(pages, seconds):
+    """All want to take over all the time."""
+    share, now, took = Share(), 0.0, 0.0
+    alert, until = None, 0.0
+    step = seconds / 5
+    while now < 60 * pages * seconds:
+        if alert is None or now >= until:
+            free = [p for p in map(str, range(pages)) if share.free_at(p, now) <= now]
+            before, alert = alert, free[0] if free else None
+            until = now + seconds
+            if alert != before or alert is not None:
+                share.update(alert, now)
+        took += step if alert else 0
+        now += step
+    assert 0.4 * now <= took <= 0.5 * now + pages * seconds
 
 
 def test_an_alarm_repeats_and_can_be_closed():

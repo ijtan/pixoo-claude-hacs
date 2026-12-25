@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextvars import Context
 import logging
 from typing import Any
 
@@ -100,10 +101,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: PixooConfigEntry) -> boo
 
     async_watch(hass, entry, director, controller)
     entry.async_on_unload(entry.add_update_listener(_async_updated))
-    controller.start(
+    # The worker outlives whoever loads the entry. If that is an automation, its
+    # trace must not come along.
+    Context().run(
+        controller.start,
         lambda work: entry.async_create_background_task(
             hass, work, f"{DOMAIN} display {entry.title}"
-        )
+        ),
     )
     return True
 

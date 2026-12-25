@@ -2,12 +2,51 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 LASTED = 60.0
 """A value that was good and is critical again takes over after this many seconds,
 also in the pause. So a short blip cannot hide a real alarm, and a value that flaps
 does not own the panel."""
+
+
+@dataclass(slots=True)
+class Share:
+    """Leaves the other pages and messages at least as much time as the alerts.
+
+    Each page may take over once. Then all wait until the others had as much time as
+    the alerts together. This holds for any number of pages and any settings.
+    """
+
+    _owed: float = 0.0
+    """Seconds that the others still get."""
+    _at: float = 0.0
+    _alert: bool = False
+    _lit: bool = False
+    _had: set[str] = field(default_factory=set)
+    """Pages that took over since the others last had their time."""
+
+    def update(self, alert: str | None, now: float, *, lit: bool = True) -> None:
+        """Hear which page has its alert on the panel from now on, if any."""
+        self._settle(now)
+        self._alert, self._lit = alert is not None, lit
+        if alert is not None:
+            self._had.add(alert)
+
+    def free_at(self, page: str, now: float) -> float:
+        """Return from when on a page may take over."""
+        self._settle(now)
+        return now + self._owed if page in self._had else now
+
+    def _settle(self, now: float) -> None:
+        passed, self._at = now - self._at, now
+        if self._alert:
+            self._owed += passed
+        elif self._lit:
+            self._owed = max(0.0, self._owed - passed)
+        if not self._alert and self._owed <= 1e-6:
+            self._owed = 0.0
+            self._had.clear()
 
 
 @dataclass(slots=True)

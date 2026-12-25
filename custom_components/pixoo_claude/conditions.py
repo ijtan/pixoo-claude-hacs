@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
+from contextvars import Context
 from copy import deepcopy
 from datetime import datetime, timedelta
 import re
@@ -10,6 +11,7 @@ from typing import Any
 
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, State, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.condition import (
     async_extract_entities,
     async_from_config,
@@ -24,6 +26,9 @@ from .const import CONF_SHOW_ENTITY, CONF_SHOW_STATES
 LOOK_EVERY = timedelta(seconds=1)
 """Only for conditions that change without a new state, such as a time."""
 
+DELETED = "It uses a device or an entity that was deleted"
+_REGISTRY_ID = re.compile(r"\b[0-9a-f]{32}\b")
+"""How the editor names the entity of a device. Of no use to people."""
 _ENTITY_ID = re.compile(r"(?<![\w.])[a-z0-9_]+\.[a-z0-9_]+(?![\w.])")
 
 
@@ -130,7 +135,23 @@ async def async_validate(hass: HomeAssistant, conditions: Any) -> list[Any]:
 def problem_text(error: Exception) -> str:
     """Return what is wrong in one line. The last one is the most exact."""
     lines = str(error).strip().splitlines()
-    return lines[-1].strip() if lines else type(error).__name__
+    if not lines:
+        return type(error).__name__
+    text = lines[-1].strip()
+    if _REGISTRY_ID.search(text):
+        return DELETED
+    return text
+
+
+def _in_use(conditions: Iterable[Any]) -> Iterable[Any]:
+    """Return the conditions that are not switched off, without their groups."""
+    for item in conditions:
+        if not isinstance(item, Mapping) or item.get("enabled") is False:
+            continue  # a template, or nothing to look at
+        if isinstance(group := item.get("conditions"), list):
+            yield from _in_use(group)
+        else:
+            yield item
 
 
 class PageCondition:
@@ -146,7 +167,8 @@ class PageCondition:
         self._checkers: list[ConditionChecker] = []
         self._stop: list[CALLBACK_TYPE] = []
         self._ready = False
-        self.entity_ids: frozenset[str] = frozenset()
+        self._named: frozenset[str] = frozenset()
+        """Entity ids, and registry ids from the conditions of a device."""
         self.met = False
         self.problem = "Not looked at yet"
         """Why nobody can tell whether it is met, or nothing."""
@@ -157,10 +179,8 @@ class PageCondition:
             return
         try:
             valid = await async_validate(self._hass, self._stored)
-            self.entity_ids = frozenset(
-                entity_id
-                for item in valid
-                for entity_id in async_extract_entities(item)
+            self._named = frozenset(
+                name for item in _in_use(valid) for name in async_extract_entities(item)
             )
             for item in valid:
                 checker = await async_from_config(self._hass, item)
@@ -192,6 +212,20 @@ class PageCondition:
         self._stop, self._checkers = [], []
 
     @property
+    def entity_ids(self) -> frozenset[str]:
+        """Return the entities it looks at, by the ids they have now."""
+        registry = er.async_get(self._hass)
+        found = (er.async_resolve_entity_id(registry, name) for name in self._named)
+        return frozenset(entity_id for entity_id in found if entity_id)
+
+    @property
+    def _was_deleted(self) -> bool:
+        registry = er.async_get(self._hass)
+        return any(
+            er.async_resolve_entity_id(registry, name) is None for name in self._named
+        )
+
+    @property
     def missing(self) -> list[str]:
         """Return the entities that do not exist."""
         return sorted(
@@ -209,8 +243,18 @@ class PageCondition:
 
     @callback
     def look(self) -> None:
-        """Find out whether they are met now."""
-        if not self._ready:
+        """Find out whether they are met now.
+
+        Each check writes a step into the trace of whoever is running: the automation
+        that changed a state, or the display worker, which would keep them all. So it
+        runs where there is no trace, and what it writes is gone after it.
+        """
+        if self._ready:
+            Context().run(self._look)
+
+    def _look(self) -> None:
+        if self._was_deleted:
+            self.met, self.problem = False, DELETED
             return
         if missing := self.missing:
             # Some conditions would call this "not met", and "not" the opposite.

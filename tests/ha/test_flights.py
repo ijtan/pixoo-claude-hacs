@@ -528,7 +528,6 @@ async def test_alert_or_message_covers_an_aircraft(hass, home, sky, what):
 
 
 async def test_a_usage_level_covers_an_aircraft(hass, home, sky):
-    """An aircraft gives way to anything, and does not come back."""
     from .test_v1_bugs import usage_entity
 
     usage = usage_entity(hass, "session_usage_percent", state="40")
@@ -537,12 +536,9 @@ async def test_a_usage_level_covers_an_aircraft(hass, home, sky):
     while not isinstance(home.page, OverheadPage):
         await sky.fly(1, every=1)
         assert home.clock.now() < 1100
-    start = home.clock.now()
     hass.states.async_set(usage, "80")
     await home.wait(5)
     assert home.page.highlight
-    await sky.fly(40)
-    assert sky.overhead_since(start + 1) == []
 
 
 async def test_nothing_while_the_screen_is_off_nor_later(hass, home, sky):

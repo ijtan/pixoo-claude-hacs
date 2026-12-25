@@ -1,9 +1,15 @@
 """Only show if: the editor, what is stored, and what happens with it."""
 
+import asyncio
+from contextvars import Context, copy_context
 from copy import deepcopy
+from functools import partial
+import gc
 import json
+from unittest.mock import patch
 
 import pytest
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.pixoo_claude.conditions import (
     from_old_settings,
@@ -13,10 +19,29 @@ from custom_components.pixoo_claude.conditions import (
 from custom_components.pixoo_claude.diagnostics import (
     async_get_config_entry_diagnostics,
 )
+from homeassistant.components.device_automation import (
+    DeviceAutomationType,
+    async_get_device_automations,
+)
+from homeassistant.components.trace.util import async_get_trace, async_list_traces
 from homeassistant.core import State
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.helpers import entity_registry as er, issue_registry as ir
+from homeassistant.exceptions import ConditionError
+from homeassistant.helpers import (
+    area_registry as ar,
+    device_registry as dr,
+    entity_registry as er,
+    issue_registry as ir,
+    label_registry as lr,
+)
+from homeassistant.helpers.condition import (
+    async_from_config,
+    async_validate_conditions_config,
+)
+from homeassistant.helpers.condition.models import ConditionChecker
 from homeassistant.helpers.json import json_bytes
+from homeassistant.helpers.selector import ConditionSelector
+from homeassistant.helpers.trace import TraceElement, trace_cv
 from homeassistant.setup import async_setup_component
 
 from .conftest import page, sensor
@@ -435,3 +460,335 @@ def test_old_settings_that_say_nothing():
         {"show_entity": "sensor.x", "show_states": ["on"]}, State("sensor.x", "off")
     )
     assert found[0]["state"] == ["on"]
+
+
+# What Home Assistant itself says
+
+
+async def reference(hass, condition):
+    """Return what an automation would do. An error counts as not met."""
+
+    async def ask():
+        config = ConditionSelector()(deepcopy([condition]))
+        checked = await async_validate_conditions_config(hass, config)
+        checkers = [await async_from_config(hass, item) for item in checked]
+        try:
+            return all(checker.async_check() is not False for checker in checkers)
+        except ConditionError:
+            return False
+        finally:
+            for checker in checkers:
+                checker.async_unload()
+
+    return await Context().run(asyncio.ensure_future, ask())
+
+
+def rows(home):
+    return {
+        item.name: item.condition
+        for item in home.entry.runtime_data.director._pages
+        if item.condition
+    }
+
+
+async def compare(hass, home, conditions, steps):
+    """Load a page for each condition and look at all of them after each step."""
+    conditions = json.loads(json.dumps(conditions))  # as the browser sends them
+    await home.set_up(
+        sensor("sensor.a", key="A"),
+        *(
+            page(name, "sensors", sensors=["A"], only_if=[condition])
+            for name, condition in conditions.items()
+        ),
+    )
+    seen = {name: set() for name in conditions}
+    for change in [lambda: None, *steps]:
+        change()
+        await hass.async_block_till_done()
+        await fire(hass, home, 1.1)
+        for name, condition in rows(home).items():
+            expected = await reference(hass, conditions[name])
+            assert condition.met is expected, (name, condition.problem)
+            assert condition.problem == "", name
+            seen[name].add(expected)
+    return seen
+
+
+@pytest.fixture
+async def furnished(hass, house):
+    """A home with devices, areas and labels, and entities of many kinds."""
+    for name in ("light", "switch", "cover", "lock", "binary_sensor", "sensor",
+                 "fan", "climate", "vacuum", "media_player", "person", "zone", "sun",
+                 "device_automation", "input_datetime"):  # fmt: skip
+        assert await async_setup_component(hass, name, {})
+    config = MockConfigEntry(domain="test")
+    config.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=config.entry_id, identifiers={("test", "1")}
+    )
+    registry = er.async_get(hass)
+    area = ar.async_get(hass).async_create("Kitchen")
+    label = lr.async_get(hass).async_create("Evening")
+    dr.async_get(hass).async_update_device(device.id, area_id=area.id)
+    for entity_id, device_class in (
+        ("light.lamp", None), ("switch.plug", None), ("cover.blind", None),
+        ("lock.gate", None), ("fan.ceiling", None), ("vacuum.robot", None),
+        ("binary_sensor.window", "window"), ("binary_sensor.leak", "moisture"),
+        ("sensor.warmth", "temperature"), ("sensor.cell", "battery"),
+        ("climate.hall", None), ("media_player.radio", None),
+    ):  # fmt: skip
+        domain, name = entity_id.split(".")
+        entry = registry.async_get_or_create(
+            domain, "test", name, device_id=device.id, suggested_object_id=name,
+            original_device_class=device_class, config_entry=config,
+            supported_features=255, unit_of_measurement="°C"
+            if name == "warmth" else "%" if name == "cell" else None,
+        )  # fmt: skip
+        registry.async_update_entity(entry.entity_id, labels={label.label_id})
+        assert entry.entity_id == entity_id
+    house.device, house.area, house.label = device, area, label
+    furnish(hass, "off")
+    return house
+
+
+OFF = {
+    "light.lamp": "off", "switch.plug": "off", "cover.blind": "closed",
+    "lock.gate": "locked", "fan.ceiling": "off", "vacuum.robot": "docked",
+    "binary_sensor.window": "off", "binary_sensor.leak": "off",
+    "sensor.warmth": "15", "sensor.cell": "15", "climate.hall": "off",
+    "media_player.radio": "idle",
+}  # fmt: skip
+ON = {
+    "light.lamp": "on", "switch.plug": "on", "cover.blind": "open",
+    "lock.gate": "unlocked", "fan.ceiling": "on", "vacuum.robot": "cleaning",
+    "binary_sensor.window": "on", "binary_sensor.leak": "on",
+    "sensor.warmth": "25", "sensor.cell": "25", "climate.hall": "heat",
+    "media_player.radio": "playing",
+}  # fmt: skip
+
+
+def furnish(hass, which):
+    classes = {"window": "window", "leak": "moisture", "warmth": "temperature",
+               "cell": "battery"}  # fmt: skip
+    states = {"off": OFF, "on": ON}.get(which)
+    for entity_id in OFF:
+        attributes = {"preset_mode": "none", "current_position": 50}
+        if kind := classes.get(entity_id.split(".")[1]):
+            attributes["device_class"] = kind
+        if entity_id.startswith("sensor."):
+            attributes["unit_of_measurement"] = "°C" if "warmth" in entity_id else "%"
+        hass.states.async_set(
+            entity_id, states[entity_id] if states else which, attributes
+        )
+
+
+@pytest.mark.parametrize("expected_lingering_timers", [True])
+async def test_every_condition_of_a_device(hass, furnished):
+    """Exactly as the editor gets them. They name the entity by its registry id."""
+    found = await async_get_device_automations(
+        hass, DeviceAutomationType.CONDITION, [furnished.device.id]
+    )
+    conditions = {}
+    for item in found[furnished.device.id]:
+        if item["domain"] == "sensor":
+            item["above"] = 20
+        if item["type"] in ("is_hvac_mode", "is_position", "is_tilt_position"):
+            item.update(
+                {"hvac_mode": "heat"} if "hvac" in item["type"] else {"above": 20}
+            )
+        if item["type"] == "is_preset_mode":
+            item["preset_mode"] = "none"
+        conditions[f"{item['domain']} {item['type']} {item.get('entity_id')}"] = item
+    assert len(conditions) > 20
+    assert all(len(item["entity_id"]) == 32 for item in conditions.values())
+    seen = await compare(
+        hass, furnished, conditions,
+        [partial(furnish, hass, which) for which in ("on", "off", "unavailable", "on")],
+    )  # fmt: skip
+    both = [name for name, results in seen.items() if results == {True, False}]
+    assert len(both) > 0.6 * len(seen), "the test says something"
+    await fire(hass, furnished, 130)
+    assert not ir.async_get(hass).issues
+
+
+@pytest.mark.parametrize("expected_lingering_timers", [True])
+async def test_the_other_kinds_of_conditions(hass, furnished):
+    area, label = furnished.area.id, furnished.label.label_id
+    lamp = er.async_get(hass).async_get("light.lamp").id
+    hass.states.async_set("person.anna", "not_home", {"latitude": 1, "longitude": 1})
+    hass.states.async_set("input_datetime.late", "10:00:00",
+                          {"has_time": True, "hour": 10, "minute": 0, "second": 0})  # fmt: skip
+    hass.states.async_set("sensor.limit", "20")
+    zone = {"condition": "zone", "entity_id": "person.anna", "zone": "zone.home"}
+    window = {
+        "condition": "state",
+        "entity_id": ["binary_sensor.window"],
+        "state": ["on"],
+    }
+    warm = {"condition": "numeric_state", "entity_id": ["sensor.warmth"], "above": 20}
+    lit = {"condition": "light.is_on", "options": {"behavior": "any"}}
+    conditions = {
+        "state": window,
+        "one of two states": {**window, "state": ["on", "opening"]},
+        "registry id": {**window, "entity_id": lamp},
+        "attribute": {**window, "entity_id": ["cover.blind"],
+                      "attribute": "current_position", "state": [50]},
+        "any": {**window, "match": "any", "entity_id": ["light.lamp", "switch.plug"]},
+        "for": {**window, "for": {"hours": 0, "minutes": 0, "seconds": 1}},
+        "numeric": warm,
+        "numeric attribute": {**warm, "entity_id": ["cover.blind"],
+                              "attribute": "current_position"},
+        "numeric, by entity": {**warm, "above": "sensor.limit"},
+        "numeric, template": {**warm, "value_template": "{{ state.state | int(0) * 2 }}"},
+        "time": {"condition": "time", "after": "09:00:05", "before": "23:00:00",
+                 "weekday": ["tue", "wed"]},
+        "time, by entity": {"condition": "time", "before": "input_datetime.late"},
+        "template": {"condition": "template",
+                     "value_template": "{{ is_state('light.lamp', 'on') }}"},
+        "zone": zone,
+        "sun": {"condition": "sun", "after": "sunrise", "after_offset": "-01:00:00"},
+        "sun is up": {"condition": "sun.is_up", "options": {}},
+        "entity": {**lit, "target": {"entity_id": ["light.lamp"]}},
+        "area": {**lit, "target": {"area_id": [area]}},
+        "label": {**lit, "target": {"label_id": label}},
+        "device": {**lit, "target": {"device_id": [furnished.device.id]}},
+        "area that is gone": {**lit, "target": {"area_id": ["nowhere"]}},
+        "and": {"condition": "and", "conditions": [window, warm]},
+        "or": {"condition": "or", "conditions": [window, zone]},
+        "not": {"condition": "not", "conditions": [window]},
+        "groups in groups": {"condition": "not", "conditions": [
+            {"condition": "or", "conditions": [{"and": [window, warm]}, zone]}]},
+        "shorthand": "{{ is_state('switch.plug', 'on') }}",
+        "switched off": {**window, "enabled": False},
+        "switched off, and gone": {**window, "enabled": False, "entity_id": ["light.x"]},
+        "a group with one that is off": {"condition": "and", "conditions": [
+            window, {**window, "enabled": False, "entity_id": ["light.x"]}]},
+        "with a name": {**window, "alias": "The window is open"},
+    }  # fmt: skip
+    home = {"latitude": hass.config.latitude, "longitude": hass.config.longitude}
+    seen = await compare(
+        hass, furnished, conditions,
+        [
+            partial(furnish, hass, "on"),
+            partial(hass.states.async_set, "person.anna", "home",
+                    {**home, "in_zones": ["zone.home"]}),
+            partial(furnish, hass, "off"),
+            partial(furnish, hass, "unavailable"),
+            partial(hass.states.async_set, "sensor.limit", "30"),
+            partial(furnish, hass, "on"),
+        ],
+    )  # fmt: skip
+    same = {name for name, results in seen.items() if len(results) == 1}
+    assert same <= {
+        "time, by entity", "sun", "sun is up", "area that is gone", "attribute",
+        "numeric attribute", "switched off", "switched off, and gone",
+    }  # fmt: skip
+
+
+@pytest.mark.parametrize("expected_lingering_timers", [True])
+async def test_the_entity_of_a_device_gets_a_new_name_or_goes(hass, furnished):
+    registry = er.async_get(hass)
+    condition = {
+        "condition": "device", "domain": "light", "type": "is_on",
+        "device_id": furnished.device.id,
+        "entity_id": registry.async_get("light.lamp").id,
+    }  # fmt: skip
+    furnish(hass, "on")
+    await furnished.set_up(*pages(condition))
+    assert rows(furnished)["Mine"].met
+    hass.states.async_remove("light.lamp")
+    registry.async_update_entity("light.lamp", new_entity_id="light.new")
+    hass.states.async_set("light.new", "on")
+    for _ in range(5):
+        await fire(hass, furnished, 1)
+    assert rows(furnished)["Mine"].met
+    hass.states.async_set("light.new", "off")
+    await fire(hass, furnished, 1.1)
+    assert not rows(furnished)["Mine"].met
+    hass.states.async_remove("light.new")
+    registry.async_remove("light.new")
+    await fire(hass, furnished, 130)
+    (issue,) = ir.async_get(hass).issues.values()
+    assert issue.translation_key == "condition_fault"
+    assert "was deleted" in issue.translation_placeholders["problem"]
+
+
+# Traces
+
+
+def steps_kept(context):
+    """Return the steps of traces that a task holds on to."""
+    trace = context.get(trace_cv)
+    return sum(map(len, trace.values())) if trace else 0
+
+
+@pytest.mark.parametrize("condition", [DOOR, LATE, TEMPLATE, SOME_TIME])
+async def test_checks_leave_nothing_in_memory(hass, house, condition):
+    """Each check added a step to the trace of the worker, for ever."""
+    hass.states.async_set("binary_sensor.door", "on")
+    await house.set_up(*pages(condition, {"or": [DOOR, WARM]}))
+    worker = house.entry.runtime_data.controller._task.get_context()
+    checks = []
+    original = ConditionChecker.async_check
+
+    def check(self, **more):
+        checks.append(1)
+        return original(self, **more)
+
+    def count():
+        gc.collect()
+        return sum(type(found) is TraceElement for found in gc.get_objects())
+
+    with patch.object(ConditionChecker, "async_check", check):
+        before = count()
+        for number in range(300):
+            # As an integration does it, outside of any automation.
+            Context().run(hass.states.async_set, "sensor.b", str(number))
+            await fire(hass, house, 2)
+    assert len(checks) > 600
+    assert steps_kept(worker) == steps_kept(copy_context()) == 0
+    assert count() - before <= 5
+
+
+async def test_the_trace_of_an_automation_stays_clean(hass, house):
+    """It opens the door, on which the condition of a page depends."""
+    assert await async_setup_component(hass, "trace", {})
+
+    async def open_door(_call):
+        hass.states.async_set("binary_sensor.door", "on")
+
+    hass.services.async_register("test", "open", open_door)
+    automation = {
+        "id": "x",
+        "alias": "x",
+        "triggers": [{"trigger": "event", "event_type": "go"}],
+        "conditions": [{"condition": "template", "value_template": "{{ true }}"}],
+        "actions": [
+            {"action": "test.open"},
+            {"action": "pixoo_claude.show_page", "data": {"page": "Mine"}},
+        ],
+    }
+    await house.set_up(*pages(DOOR, WARM, TEMPLATE))
+    assert await async_setup_component(hass, "automation", {"automation": automation})
+    hass.bus.async_fire("go")
+    await hass.async_block_till_done()
+    (run,) = await async_list_traces(hass, "automation", "automation.x")
+    trace = (await async_get_trace(hass, "automation.x", run["run_id"]))["trace"]
+    assert set(trace) == {"trigger/0", "condition/0", "action/0", "action/1"}
+    assert all(len(steps) == 1 for steps in trace.values())
+
+
+async def test_loading_by_an_automation_leaves_its_trace_alone(hass, house):
+    trace = {}
+
+    async def load():
+        trace_cv.set(trace)
+        await house.set_up(*pages(DOOR))
+
+    await hass.async_create_task(load())
+    worker = house.entry.runtime_data.controller._task.get_context()
+    assert worker.get(trace_cv) is None
+    hass.states.async_set("binary_sensor.door", "on")
+    for _ in range(20):
+        await fire(hass, house, 1)
+    assert trace == {}

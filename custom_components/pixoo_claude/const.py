@@ -112,6 +112,10 @@ CONF_ALTITUDE_UNIT: Final = "altitude_unit"
 CONF_AHEAD_HOURS: Final = "ahead_hours"
 CONF_LEAST_MM: Final = "least_mm"
 
+CONF_TEMPERATURE_ENTITY: Final = "temperature_entity"
+CONF_TIME_FORMAT: Final = "time_format"
+CONF_DATE_FORMAT: Final = "date_format"
+
 CONF_ALBUM: Final = "album"
 CONF_ALBUM_PARENT: Final = "album_parent"
 # Version 2.2.0 reads this instead of how often.
@@ -123,6 +127,14 @@ KIND_JOB: Final = "job"
 KIND_FLIGHTS: Final = "flights"
 KIND_RAIN: Final = "rain"
 KIND_PHOTOS: Final = "photos"
+KIND_CLOCK: Final = "clock"
+KIND_WEATHER: Final = "weather"
+
+TIME_24: Final = "24"
+TIME_12: Final = "12"
+DATE_WEEKDAY: Final = "weekday"
+DATE_DAY_MONTH: Final = "day_month"
+DATE_MONTH_DAY: Final = "month_day"
 
 PHOTOS_IN_TURN: Final = "in_turn"
 PHOTOS_WHEN_IDLE: Final = "when_idle"

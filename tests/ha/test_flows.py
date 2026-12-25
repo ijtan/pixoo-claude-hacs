@@ -359,6 +359,8 @@ async def test_minutes_are_asked_only_when_they_count(hass, home):
         ("flights", ["round", "minutes", "events"], "events"),
         ("rain", ["round", "minutes", "events"], "round"),
         ("photos", ["main", "round", "minutes", "idle"], "round"),
+        ("clock", ["main", "round", "minutes"], "minutes"),
+        ("weather", ["main", "round", "minutes"], "minutes"),
         ("a new kind", ["main", "round", "minutes"], "round"),
     ],
 )
@@ -367,6 +369,8 @@ def test_each_kind_offers_what_makes_sense(kind, offered, chosen):
     (marker,) = [key for key in fields if key == "how_often"]
     assert fields[marker].config["options"] == offered
     assert marker.default() == chosen
+    (minutes,) = [key for key in fields if key == "every_minutes"]
+    assert minutes.default() == {"clock": 5, "weather": 60}.get(kind, 10)
 
 
 async def test_sensor_page_errors(hass, home):

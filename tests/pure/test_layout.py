@@ -11,7 +11,9 @@ from pixelkit import MAX_FRAMES, THEME_NAMES, render
 from pixelkit.canvas import SAFE, Box, Canvas
 from pixelkit.icons import ICON_NAMES
 from pixelkit.model import (
+    Ahead,
     Airport,
+    ClockPage,
     Falling,
     Flight,
     JobPage,
@@ -26,8 +28,10 @@ from pixelkit.model import (
     Reading,
     SensorPage,
     Severity,
+    Sky,
     Style,
     UsagePage,
+    WeatherPage,
     WidgetKind,
 )
 from pixelkit.pages import compose, count_frames
@@ -345,6 +349,51 @@ def test_random_rain_pages() -> None:
         )
         clock = dice.choice(["", "16:42", "12:59 PM"])
         check(page, Style(clock=clock, page_index=1, page_count=3, show_dots=True))
+
+
+TIMES = [f"{hour}:{minute:02}" for hour in range(24) for minute in (0, 11, 48)]
+
+
+@pytest.mark.parametrize("half", ["", "AM", "PM", "vorm."])
+def test_every_time(half: str) -> None:
+    """Any time fits, and so does any date."""
+    dice = random.Random(half)
+    days = [f"{name} {day}" for name in ("Wed", "Mon", "Nov") for day in (1, 11, 28)]
+    days += ["28 Mar", "30 Nov", *LABELS]
+    lights: list[tuple[tuple[float, float], ...]]
+    lights = [(), ((0, 1),), ((0.3, 0.7),), ((0, 0.02), (0.1, 1)), ((-1, 9),)]
+    for time in [*TIMES, *LABELS]:
+        page = ClockPage(
+            "C",
+            time,
+            dice.choice(days),
+            half,
+            dice.choice([None, 0, 0.004, 0.31, 0.5, 0.7, 0.999, 1, 7, math.nan]),
+            dice.choice(lights),
+            dice.choice(NUMBERS),
+        )
+        check(page, Style(clock="16:42", page_count=3, show_dots=True))
+
+
+@pytest.mark.parametrize("sky", [None, *Sky])
+def test_every_weather(sky: Sky | None) -> None:
+    """Any picture beside any number, with anything ahead."""
+    dice = random.Random(str(sky))
+    names = ["today", "night", "Wed", "Mon", *LABELS]
+    for value in NUMBERS:
+        for count in (0, 1, 2, 3, 5):
+            ahead = tuple(
+                Ahead(
+                    dice.choice(names),
+                    dice.choice([None, *Sky]),
+                    dice.random() > 0.5,
+                    dice.choice([None, 7, -12, 104, *NUMBERS]),
+                    dice.choice([None, None, -9, 88, *NUMBERS]),
+                )
+                for _ in range(count)
+            )
+            page = WeatherPage("W", sky, dice.random() > 0.5, value, ahead)
+            check(page, Style(clock="16:42", page_count=3, show_dots=True))
 
 
 TEXTS = [*LABELS, "3.4 kW for 5 minutes", "word " * 80, "Ω" * 90]

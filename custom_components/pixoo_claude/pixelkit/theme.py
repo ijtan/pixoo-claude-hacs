@@ -50,6 +50,9 @@ class Theme:
     cool: Colour = (110, 160, 255)
     warm: Colour = (240, 140, 80)
     """The lowest and highest temperature of a graph."""
+    sun: Colour = (255, 196, 40)
+    moon: Colour = (226, 216, 170)
+    """In pictures of the weather, and the sun on the clock page."""
     brands: Mapping[str, Colour] = field(default_factory=dict)
     tints: Mapping[str, Colour] = field(default_factory=dict)
     """This theme's own version of a colour in ``ACCENTS``."""

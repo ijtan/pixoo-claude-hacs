@@ -166,6 +166,11 @@ def percent(value: float) -> int:
     return min(99, max(1, int(_plain(value, 0))))
 
 
+def degrees(value: float) -> str:
+    """Write a temperature in whole degrees, such as "-12°"."""
+    return f"{_plain(min(999.0, max(-999.0, value)), 0)}°"
+
+
 def duration(seconds: float | None) -> Ways:
     """Ways to write a time left."""
     seconds = finite(seconds)

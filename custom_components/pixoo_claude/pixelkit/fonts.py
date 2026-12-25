@@ -296,6 +296,11 @@ MEDIUM = Font("medium", 7, 1, 3, _MEDIUM, descent=2)
 LARGE = _numerals("large", 6, 10, 2, 1)
 XLARGE = _numerals("xlarge", 8, 14, 2, 2)
 HUGE = _numerals("huge", 12, 21, 3, 3)
+TALL = _numerals("tall", 9, 20, 3, 2)
+"""Nearly as tall as HUGE, for a third character next to a picture."""
+CLOCK = _numerals("clock", 12, 24, 3, 2)
+CLOCK_NARROW = _numerals("clock-narrow", 10, 24, 3, 2)
+"""Leaves room for AM and PM."""
 WORD = replace(
     MEDIUM.doubled,
     glyphs={

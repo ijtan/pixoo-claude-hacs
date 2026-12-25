@@ -12,12 +12,14 @@ from .const import (
     CONF_HOW_OFTEN,
     CONF_PHOTOS_WHEN,
     DEFAULT_EVERY_MINUTES,
+    KIND_CLOCK,
     KIND_FLIGHTS,
     KIND_JOB,
     KIND_PHOTOS,
     KIND_RAIN,
     KIND_SENSORS,
     KIND_USAGE,
+    KIND_WEATHER,
     PHOTOS_WHEN_IDLE,
 )
 
@@ -47,7 +49,12 @@ _CHOICES: dict[str, tuple[Often, ...]] = {
     KIND_RAIN: _WITH_EVENTS[1:],
     KIND_PHOTOS: (Often.MAIN, Often.ROUND, Often.MINUTES, Often.IDLE),
 }
-_DEFAULTS = {KIND_FLIGHTS: Often.EVENTS}
+_DEFAULTS = {
+    KIND_FLIGHTS: Often.EVENTS,
+    KIND_CLOCK: Often.MINUTES,
+    KIND_WEATHER: Often.MINUTES,
+}
+_MINUTES = {KIND_CLOCK: 5.0, KIND_WEATHER: 60.0}
 
 
 def choices(kind: str) -> tuple[Often, ...]:
@@ -58,6 +65,11 @@ def choices(kind: str) -> tuple[Often, ...]:
 def default_choice(kind: str) -> Often:
     """Return the choice for a new page."""
     return _DEFAULTS.get(kind, Often.ROUND)
+
+
+def default_minutes(kind: str) -> float:
+    """Return the minutes to suggest for a new page."""
+    return _MINUTES.get(kind, DEFAULT_EVERY_MINUTES)
 
 
 def stored_choice(data: Mapping[str, Any]) -> Often:

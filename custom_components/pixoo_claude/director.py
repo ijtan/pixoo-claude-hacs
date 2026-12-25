@@ -13,6 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from .alarms import Alarm
+from .clock import ClockSource
 from .conditions import PageCondition
 from .const import (
     CONF_ALERT_COOLDOWN,
@@ -40,11 +41,13 @@ from .const import (
     CONF_SHOW_STATES,
     CONF_THEME,
     DEFAULT_OPTIONS,
+    KIND_CLOCK,
     KIND_FLIGHTS,
     KIND_JOB,
     KIND_PHOTOS,
     KIND_RAIN,
     KIND_USAGE,
+    KIND_WEATHER,
     MAX_PER_PAGE,
     SUBENTRY_PAGE,
     SUBENTRY_SENSOR,
@@ -54,8 +57,10 @@ from .history import HistoryCache
 from .jobs import JobBook, JobSource, LitTime
 from .line import SHORTEST_ALERT, Item, Level, Line, Reason
 from .models import PixooConfigEntry, Scene, Slot
+from .outlook import OutlookSource
 from .photos import PhotoSource
 from .pixelkit.model import (
+    ClockPage,
     JobPage,
     Layout,
     MessagePage,
@@ -69,6 +74,7 @@ from .pixelkit.model import (
     Severity,
     Style,
     UsagePage,
+    WeatherPage,
 )
 from .rain import RainSource
 from .rotation import (
@@ -175,6 +181,8 @@ class Director:
         self._jobs: dict[str, JobSource] = {}
         self._flights: dict[str, FlightSource] = {}
         self._rain: dict[str, RainSource] = {}
+        self._clocks: dict[str, ClockSource] = {}
+        self._outlooks: dict[str, OutlookSource] = {}
         self._photos: dict[str, PhotoSource] = {}
         self._photo_lock = asyncio.Lock()
         self._pages: list[PageSource] = []
@@ -206,6 +214,9 @@ class Director:
             found |= job.entity_ids()
         found |= {source.entity_id for source in self._flights.values()}
         found |= {rain.entity_id for rain in self._rain.values()}
+        found |= {clock.entity_id for clock in self._clocks.values()}
+        for outlook in self._outlooks.values():
+            found |= outlook.entity_ids()
         for page in self._pages:
             found.add(page.show_entity)
             if page.condition is not None:
@@ -299,6 +310,18 @@ class Director:
             )
             self._rain[key] = rain
             page = PageSource(key, title, dwell, rain.page)
+            self._pages.append(page)
+        elif kind == KIND_CLOCK:
+            clock = ClockSource(self._hass, title, data)
+            self._clocks[key] = clock
+            page = PageSource(key, title, dwell, clock.page)
+            self._pages.append(page)
+        elif kind == KIND_WEATHER:
+            outlook = OutlookSource(
+                self._hass, self._entry, key, title, data, memory, self._wake
+            )
+            self._outlooks[key] = outlook
+            page = PageSource(key, title, dwell, outlook.page)
             self._pages.append(page)
         elif kind == KIND_PHOTOS:
             photos = PhotoSource(
@@ -414,6 +437,8 @@ class Director:
             self._safely(job.title, job.observe, now)
         for source in self._flights.values():
             self._safely(source.title, source.observe, now)
+        for outlook in self._outlooks.values():
+            self._safely(outlook.title, outlook.observe, now)
         for page in self._pages:
             if (rain := self._rain.get(page.key)) is not None:
                 self._safely(rain.title, rain.observe, now)
@@ -841,7 +866,7 @@ class Director:
             ends = self._rotation.turn_ends(turns)
         if slot is None:
             self._on_panel = None
-        return Scene(slot, self._next_change(now, ends, slot is not None))
+        return Scene(slot, self._next_change(now, ends, slot))
 
     def _often(self, page: PageSource, now: float) -> Often:
         """Return how often a page takes its turn. What just ended has normal turns."""
@@ -934,7 +959,10 @@ class Director:
                 show_dots=bool(options[CONF_PAGE_DOTS]),
             ),
             event=event,
-            urgency=int(_worst(content)),
+            # Each minute is a rise, so the time changes at once.
+            urgency=self._clocks[key].minutes
+            if key in self._clocks
+            else int(_worst(content)),
             name=name,
             reason=str(reason),
         )
@@ -962,7 +990,7 @@ class Director:
         return True
 
     def _next_change(
-        self, now: float, turn_ends: float | None, showing: bool
+        self, now: float, turn_ends: float | None, slot: Slot | None
     ) -> float | None:
         """Return when the scene changes without a new state."""
         times: list[float | None] = [
@@ -984,11 +1012,19 @@ class Director:
             for rain in self._rain.values()
         ]
         times += [
+            self._safely(outlook.title, outlook.next_change, now)
+            for outlook in self._outlooks.values()
+        ]
+        times += [
             self._alert_time(self._red_sensors(page, now)) for page in self._pages
         ]
         times += [turn_ends, self._line.next_change(now)]
-        if showing:
-            # Clocks and countdowns are drawn in whole minutes.
+        if slot is not None and (clock := self._clocks.get(slot.key)) is not None:
+            # The minute may have ended while the page was made.
+            ends = self._safely(clock.title, clock.next_change, now)
+            times.append(None if ends is None else max(ends, now + 0.05))
+        if slot is not None:
+            # Countdowns are drawn in whole minutes.
             wall = dt_util.utcnow()
             times.append(now + 60 - wall.second - wall.microsecond / 1e6 + 0.05)
         return min(
@@ -1018,7 +1054,10 @@ def _worst(content: Page) -> Severity:
             (content.severity, *(item.severity for item in content.readings)),
             default=Severity.OK,
         )
-    if isinstance(content, RadarPage | OverheadPage | RainPage | PhotoPage):
+    if isinstance(
+        content,
+        RadarPage | OverheadPage | RainPage | PhotoPage | ClockPage | WeatherPage,
+    ):
         return Severity.OK
     return content.severity
 

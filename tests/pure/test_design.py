@@ -10,7 +10,9 @@ from typing import Any
 from pixelkit import THEME_NAMES, icons, render
 from pixelkit.canvas import Box, Canvas, Mark
 from pixelkit.model import (
+    Ahead,
     Airport,
+    ClockPage,
     Falling,
     Flight,
     JobPage,
@@ -24,12 +26,15 @@ from pixelkit.model import (
     Reading,
     SensorPage,
     Severity,
+    Sky,
     Style,
     UsagePage,
+    WeatherPage,
     WidgetKind,
 )
 from pixelkit.pages import compose
 from pixelkit.parts import draw_graph
+from pixelkit.skies import BIG_SIZE, SMALL_SIZE, inks, picture
 from pixelkit.theme import get_theme
 from preview import judge
 import pytest
@@ -692,3 +697,89 @@ def test_the_axis_is_readable(count: int) -> None:
     assert min(1, count // 6) <= len(axis) <= 5
     for before, after in pairwise(axis):
         assert after.box.x - before.box.right >= 3
+
+
+# --- clock ---------------------------------------------------------------------
+
+
+def test_the_time_is_larger_than_on_any_other_page() -> None:
+    """It is the whole reason for the page, and nothing repeats it."""
+    found = {mark.what: mark.box.h for mark in marks(ClockPage("C", "16:42", "Wed 24"))}
+    assert found == {"16:42": 24, "WED 24": 14}
+
+
+def test_the_clock_never_moves() -> None:
+    """One picture a minute, and no seconds."""
+    page = ClockPage("C", "16:42", "Wed 24", passed=0.7, light=((0.3, 0.7),))
+    assert render(page, CLOCK).burst == ()
+
+
+@pytest.mark.parametrize("name", THEME_NAMES)
+def test_the_sun_goes_down(name: str) -> None:
+    """By day it shines on the line, and by night it does not."""
+    theme = get_theme(name)
+    seen = []
+    for passed in (0.5, 0.9):
+        page = ClockPage("C", "12:00", passed=passed, light=((0.3, 0.7),))
+        canvas = compose(page, Style(theme=name))
+        left = 2 + round(passed * 56)
+        seen.append(canvas.get(left + 1, 56))
+    assert seen == [theme.sun, theme.muted]
+    assert distance(theme.sun, theme.muted) > 0.1
+
+
+def test_the_line_makes_room_for_the_temperature() -> None:
+    """Both stay, and neither touches the other."""
+    page = ClockPage("C", "9:05", passed=1, light=((0, 1),), temperature=-12.4)
+    canvas = compose(page, CLOCK)
+    text = next(mark for mark in canvas.marks if mark.what == "-12°")
+    assert text.box.right == 62
+    gap = Box(text.box.x - 4, 53, 4, 7)
+    assert colours(canvas, gap) == {(0, 0, 0)}
+
+
+# --- weather -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("small", [False, True])
+def test_every_weather_has_its_own_picture(small: bool) -> None:
+    """15 conditions are 15 pictures, and two of them change with the sun."""
+    size = SMALL_SIZE if small else BIG_SIZE
+    seen = {}
+    for sky in Sky:
+        for night in (False, True):
+            rows = picture(sky, night=night, small=small)
+            assert (len(rows[0]), len(rows)) == size
+            assert {len(row) for row in rows} == {size[0]}
+            assert set("".join(rows)) <= {".", *inks(DARK)}
+            seen[sky, night] = rows
+    assert seen[Sky.SUNNY, True] == seen[Sky.CLEAR_NIGHT, True]
+    assert len(set(seen.values())) == 16
+    for night in (False, True):
+        letters = "".join(seen[Sky.PARTLY_CLOUDY, night])
+        assert ("m" in letters) is night
+        assert ("s" in letters) is not night
+
+
+@pytest.mark.parametrize("value", [-28, -9, 0, 8, 28, 104])
+def test_the_temperature_is_large(value: float) -> None:
+    """Also with a sign or a third digit, right next to the picture."""
+    page = WeatherPage("W", Sky.WINDY, temperature=value)
+    text = next(mark for mark in marks(page) if mark.what == str(value))
+    assert text.box.h >= 20
+
+
+def test_high_and_low_have_their_colours() -> None:
+    """And a column for the night has one number."""
+    ahead = (Ahead("today", high=17), Ahead("night", night=True, low=6))
+    found = {
+        mark.what: mark.colours[0] for mark in marks(WeatherPage("W", ahead=ahead))
+    }
+    assert (found["17°"], found["6°"]) == (DARK.warm, DARK.cool)
+
+
+def test_without_a_forecast_the_weather_is_a_word() -> None:
+    """The room is there, and the picture may need it."""
+    assert "FOG" in words(WeatherPage("W", Sky.FOG, temperature=3))
+    ahead = (Ahead("today", Sky.FOG, high=4),)
+    assert "FOG" not in words(WeatherPage("W", Sky.FOG, temperature=3, ahead=ahead))

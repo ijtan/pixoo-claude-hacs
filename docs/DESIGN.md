@@ -46,13 +46,29 @@ The page condition of 2.2.0 and older, an entity with some states, is still foll
 - The radar is looked at again every 10 s while something flies. It is a value update like any other: single pictures, at least 5 s apart, and only when a lamp changes.
 - Positions, bounds and distances tell where somebody lives. They never go into diagnostics or the log, and `pixelkit` gets only distance and direction.
 
+## Forecasts
+`forecast.py` reads them for the rain page and the weather page, with the action `weather.get_forecasts`, every 10 minutes and as soon as the entity is back. Home Assistant has no other public way to them: the subscription of the frontend hangs on the entity object, which is gone after a reload of the weather integration. Weather integrations keep what they fetched, so asking is cheap.
+- Weather entities are often named after the town, so their ids are left out of the diagnostics, and an error is logged by its type only.
+
 ## Rain
-`rain.py` reads forecasts with the action `weather.get_forecasts`, every 10 minutes and as soon as the entity is back. Home Assistant has no other public way to them: the subscription of the frontend hangs on the entity object, which is gone after a reload of the weather integration. Weather integrations keep what they fetched, so asking is cheap.
 - Amounts are kept in millimetres and judged per hour, because some forecasts go on in steps of 3 or 6 hours.
 - Some, such as Met.no, begin with the next hour. The current one comes from the forecast before it, or else from the state of the entity.
 - Hours are counted in UTC and named in local time, so a night with 23 or 25 hours is right.
 - The page changes when an hour begins or the forecast does. It has no countdown, which an hourly forecast could not keep.
-- Weather entities are often named after the town, so their ids are left out of the diagnostics.
+
+## Weather
+`outlook.py` names the days (6:00 to 18:00) and nights from now on and takes the first three that a forecast knows.
+- It reads two forecasts: hours, and days or half days. The high of a day comes from the days, because hours that are over are gone from the other. The low of a night comes from the half days or the hours. A daily low is not used for it: some services mean the night before, others the night after.
+- The weather of the running day or night comes from its remaining hours, and that of later days from the daily forecast.
+- What is measured now counts: today's high is never below it.
+- All temperatures are in the unit of the weather entity. Forecasts remember the unit they were read in.
+
+## Clock
+`clock.py` builds the page again at each minute. A new minute is sent at once instead of waiting 5 s after the last picture, by counting it as a rise in urgency. A change of time zone or units in Home Assistant also wakes the display.
+
+The time and date formats live in the frontend profile of a user. An integration has no public way to them, so the page has a setting, suggested by the country.
+
+`daylight.py` works out the sun for the home, once a day for the line and every 5 minutes for the moon.
 
 ## Photos
 `photos.py` reads any folder of Home Assistant's media sources. `pixelkit/photo.py` turns a file into 64x64 pixels.
@@ -75,6 +91,8 @@ The page condition of 2.2.0 and older, an entity with some states, is still foll
 | `RadarPage` | aircraft within a range of home, the nearest one named |
 | `OverheadPage` | the one aircraft above the house. Never has a turn |
 | `RainPage` | when rain or snow starts or stops. Has no turns while it stays dry |
+| `ClockPage` | the time, the date and the light of the day. No corner clock |
+| `WeatherPage` | the weather now and up to three days or nights to come |
 | `PhotoPage` | a photo, already 64x64. No clock and no dots |
 | `MessagePage` | alerts and the `show_message` action |
 

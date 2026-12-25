@@ -200,7 +200,9 @@
             "job": "Something that finishes",
             "flights": "Flights",
             "rain": "Rain",
-            "photos": "Photos"
+            "photos": "Photos",
+            "clock": "Clock",
+            "weather": "Weather"
           },
           "menu_option_descriptions": {
             "sensors": "One to four of your sensors together",
@@ -208,7 +210,9 @@
             "job": "A print, a wash or a dishwasher run",
             "flights": "Aircraft around you, and the one overhead",
             "rain": "When it starts or stops, shown only when rain is near",
-            "photos": "An album, a different photo each time"
+            "photos": "An album, a different photo each time",
+            "clock": "The time, large, with the date",
+            "weather": "Now, tonight and tomorrow"
           }
         },
         "sensors": {
@@ -469,6 +473,70 @@
                 "how_often": "Usage pages and sensors nearly always have something to show. If you choose only when no other page has, you may never see a photo.",
                 "every_minutes": "The page gets the next free turn when it was not shown for this long.",
                 "dwell": "For each photo. Leave empty to use the time set for all pages.",
+                "only_if": "Leave empty to always show the page. With conditions, it is hidden unless all of them are met, for example at some hours or while somebody is home."
+              }
+            }
+          }
+        },
+        "clock": {
+          "title": "Clock page",
+          "description": "Shows the time and the date. The line below is the day from midnight to midnight, lit while the sun is up.",
+          "data": {
+            "title": "Title",
+            "time_format": "Time",
+            "date_format": "Date",
+            "temperature_entity": "Temperature outside"
+          },
+          "data_description": {
+            "title": "For the Show page action. It is not drawn.",
+            "time_format": "The clock in the corner of other pages always counts to 24.",
+            "date_format": "What stands below the time.",
+            "temperature_entity": "Optional. A temperature sensor or a weather entity, shown small in the corner."
+          },
+          "sections": {
+            "when": {
+              "name": "When and how long",
+              "data": {
+                "how_often": "How often",
+                "every_minutes": "Minutes",
+                "dwell": "Seconds on screen",
+                "only_if": "Only show if"
+              },
+              "data_description": {
+                "how_often": "The time is there from time to time. With Every round it takes its turn with the others.",
+                "every_minutes": "The page gets the next free turn when it was not shown for this long.",
+                "dwell": "Leave empty to use the time set for all pages.",
+                "only_if": "Leave empty to always show the page. With conditions, it is hidden unless all of them are met, for example at some hours or while somebody is home."
+              }
+            }
+          }
+        },
+        "weather": {
+          "title": "Weather page",
+          "description": "Shows the weather now and what comes next: today, the night and tomorrow. After 18:00 today makes way for the days to come.",
+          "data": {
+            "title": "Title",
+            "entity_id": "Weather",
+            "temperature_entity": "Your own thermometer"
+          },
+          "data_description": {
+            "title": "For the Show page action. It is not drawn.",
+            "entity_id": "Any weather entity. Without a forecast the page only shows the weather now.",
+            "temperature_entity": "Optional. A temperature sensor outside. It replaces the temperature now, but not the forecast."
+          },
+          "sections": {
+            "when": {
+              "name": "When and how long",
+              "data": {
+                "how_often": "How often",
+                "every_minutes": "Minutes",
+                "dwell": "Seconds on screen",
+                "only_if": "Only show if"
+              },
+              "data_description": {
+                "how_often": "The weather changes slowly, so once an hour is often enough. With Every round it takes its turn with the others.",
+                "every_minutes": "The page gets the next free turn when it was not shown for this long.",
+                "dwell": "Leave empty to use the time set for all pages.",
                 "only_if": "Leave empty to always show the page. With conditions, it is hidden unless all of them are met, for example at some hours or while somebody is home."
               }
             }
@@ -781,6 +849,19 @@
         "minutes": "Every ... minutes",
         "events": "Only when something happens",
         "idle": "Only when no other page has something to show"
+      }
+    },
+    "time_format": {
+      "options": {
+        "24": "24 hours (16:30)",
+        "12": "12 hours (4:30 PM)"
+      }
+    },
+    "date_format": {
+      "options": {
+        "weekday": "Weekday and day (Wed 24)",
+        "day_month": "Day and month (24 Dec)",
+        "month_day": "Month and day (Dec 24)"
       }
     }
   }

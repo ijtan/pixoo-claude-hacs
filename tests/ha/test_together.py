@@ -1,5 +1,6 @@
 """Pages that come and go by themselves, all on one panel."""
 
+from itertools import pairwise
 import json
 
 import pytest
@@ -8,14 +9,16 @@ from custom_components.pixoo_claude.diagnostics import (
     async_get_config_entry_diagnostics,
 )
 from custom_components.pixoo_claude.pixelkit.model import (
+    ClockPage,
     OverheadPage,
     PhotoPage,
     RadarPage,
     RainPage,
     SensorPage,
+    WeatherPage,
 )
 
-from .conftest import sensor
+from .conftest import page, sensor
 from .test_entities import act
 from .test_flights import Plane, Sky, flights
 from .test_photos import (
@@ -40,6 +43,17 @@ async def weather(hass, gallery):
     entity.hours = day(9, [0] * 48)
     await put(hass, entity)
     return entity
+
+
+def shown_times(home, kind):
+    """Return when each turn of a kind of page began."""
+    found, before = [], None
+    for upload in home.panel.uploads:
+        now = type(home.painter.pages[upload.frames[0]])
+        if now is kind and before is not kind:
+            found.append(upload.at)
+        before = now
+    return found
 
 
 def kinds(home, since):
@@ -72,6 +86,50 @@ async def test_photos_make_room_for_rain(home, gallery, weather):
     await watch(home, 60)
     assert kinds(home, start) == {PhotoPage}
     assert shown(home, gallery, start)[0] != before
+
+
+@pytest.mark.parametrize("often", ["minutes", "round"])
+async def test_photos_fill_the_time_between_two_clocks(home, gallery, weather, often):
+    """A clock always has something to show, but does not count while it waits."""
+    gallery.add(*range(6))
+    clock = page("Clock", "clock", how_often=often, every_minutes=5)
+    outlook = page(
+        "Weather",
+        "weather",
+        entity_id="weather.example_town",
+        how_often="minutes",
+        every_minutes=60,
+    )
+    await home.set_up(clock, outlook, album(how_often="idle"), page_seconds=10, **STILL)
+    await watch(home, 1000)
+    if often == "round":
+        assert kinds(home, 0) == {ClockPage, WeatherPage}, "the clock is always there"
+        return
+    times = shown_times(home, ClockPage)
+    assert len(times) == 4
+    assert all(300 <= b - a <= 311 for a, b in pairwise(times))
+    assert len(set(shown(home, gallery))) == 6
+    assert kinds(home, 0) == {ClockPage, WeatherPage, PhotoPage}
+
+
+async def test_a_hidden_clock_wakes_nobody(hass, home):
+    hass.states.async_set("input_boolean.night", "on")
+    hidden = {"condition": "state", "entity_id": "input_boolean.night", "state": "off"}
+    clock = page("Clock", "clock", how_often="minutes", only_if=[hidden])
+    hass.states.async_set("sensor.a", "1")
+    await home.set_up(clock, sensor("sensor.a"), **STILL)
+    await home.wait(90)
+    director, count = home.entry.runtime_data.director, 0
+    original = director.scene
+
+    def scene(now):
+        nonlocal count
+        count += 1
+        return original(now)
+
+    director.scene = scene
+    await home.wait(600)
+    assert count < 40
 
 
 async def test_dry_does_not_stand_in_for_photos(home, gallery, weather):

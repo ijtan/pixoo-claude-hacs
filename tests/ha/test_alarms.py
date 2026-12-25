@@ -7,6 +7,8 @@ that nobody closed is due when
 2. it was good since its last one and is red for 60 s without a break (it returns), or
 3. its last one began 10 minutes ago (it repeats).
 
+Good for 10 minutes without a break, it is as if it never had a takeover.
+
 What is new comes at once. The rest waits until all else had as much time as the last
 alarm took.
 """
@@ -40,6 +42,9 @@ class Plain:
         self.since = dict.fromkeys("abc")
         self.good = dict.fromkeys("abc", -1)
         """The last second in which it was good."""
+        self.good_from = dict.fromkeys("abc", 0)
+        """When it became good. None while it is red, or while nobody knows it."""
+        self.known = dict.fromkeys("abc", True)
         self.closed = dict.fromkeys("abc", False)
         self.shown = dict.fromkeys("abc")
         self.front = None
@@ -53,12 +58,29 @@ class Plain:
         """When each title was over."""
 
     def set(self, value, red, now):
+        self.forget(now)
+        self.known[value] = True
+        if red:
+            self.good_from[value] = None
+        elif self.good_from[value] is None:
+            self.good_from[value] = now
         if red and not self.red[value]:
             self.since[value] = now
         if not red:
             self.good[value] = now - 0.5  # before anything comes on the panel
             self.closed[value] = False
         self.red[value] = red
+
+    def lose(self, value, now):
+        """Nobody knows the value now. That is not good, and not red."""
+        self.forget(now)
+        self.known[value] = False
+        self.good_from[value] = None
+
+    def forget(self, now):
+        for value, at in self.good_from.items():
+            if at is not None and now - at >= 600:
+                self.shown[value] = None
 
     def say(self, title, text, seconds, now):
         """Add a message."""
@@ -98,13 +120,16 @@ class Plain:
     def is_new(self, value):
         return (
             self.is_open(value)
+            and self.known[value]
             and self.shown[value] is None
             and not self.in_front(value)
         )
 
     def due_again(self, value, now):
         """Return since when a value is due that was shown before."""
-        if not self.is_open(value) or self.shown[value] is None:
+        if not self.is_open(value) or not self.known[value]:
+            return None
+        if self.shown[value] is None:
             return None
         times = []
         if self.good[value] > self.shown[value]:
@@ -116,6 +141,7 @@ class Plain:
     def count(self):
         for value, at in self.front["values"].items():
             self.shown[value] = at
+        self.front["values"] = {}
 
     def over(self, now, *, count=False):
         """The alarm in front is over. If it did not count, a message waits again."""
@@ -171,6 +197,7 @@ class Plain:
         front = self.front
         if front and self.counts():
             self.count()
+        self.forget(now)
         if front:
             values = PAGES.get(front["page"], [])
             good = values and not any(map(self.is_open, values)) and self.counts()
@@ -260,9 +287,12 @@ def run(events, repeat=REPEAT, tail=700):
             go(event, asked=True)
             continue
         kind, value = event[0], event[1:]
-        if kind in "+-":
-            plain.set(value, kind == "+", now)
-            real.red[value] = kind == "+"
+        if kind in "+-?":
+            if kind == "?":
+                plain.lose(value, now)
+            else:
+                plain.set(value, kind == "+", now)
+            real.red[value] = {"+": True, "-": False, "?": None}[kind]
             real.observe(now)
             go(1, asked=True)
         elif event in SAYS:
@@ -292,6 +322,7 @@ EVENTS = [
     "-b",
     "+c",
     "-c",
+    "?a",
     3,
     59,
     61,
@@ -322,7 +353,7 @@ def test_every_short_sequence_with_messages(first):
 @pytest.mark.parametrize("repeat", [0, 60, 600])
 @pytest.mark.parametrize("seed", range(6))
 def test_long_sequences(seed, repeat):
-    chance, events = random.Random(seed), [*EVENTS, 1, 5, 6, 20, 100]
+    chance, events = random.Random(seed), [*EVENTS, 1, 5, 6, 20, 100, "?b", "?c"]
     if seed % 2:
         events += SAYS
     for _ in range(60):
@@ -391,6 +422,34 @@ def test_gaps_change_no_alarm(seed):
     assert 2 * 12 - 4 <= real.alarms._events <= 2 * 12 + 4
 
 
+@pytest.mark.parametrize("repeat", [0, 60, 600])
+@pytest.mark.parametrize("seed", range(10))
+def test_good_for_ten_minutes_is_as_if_it_was_never_red(seed, repeat):
+    """It waits for one other page and one message at most."""
+    chance, real, waits = random.Random(seed), Real(repeat), []
+    good_from, change = dict.fromkeys("ac", 0), dict.fromkeys("ac", 0)
+    waiting = {}
+    for now in range(12 * 3600):
+        for value in "ac":
+            if now != change[value]:
+                continue
+            red = real.red[value] = not real.red[value]
+            if red and now - good_from[value] >= 600:
+                waiting[value] = now
+            elif not red:
+                good_from[value] = now
+                waiting.pop(value, None)
+            change[value] = now + chance.choice([5, 40, 90, 300, 599, 601, 1500])
+        if chance.random() < 0.001:
+            say(real.alarms, "Leak", now, 600)
+        page = {"P": "a", "Q": "c"}.get(real.look(now, asked=True))
+        if page in waiting:
+            waits.append(now - waiting.pop(page))
+        assert all(now - since <= 120 for since in waiting.values()), now
+    assert len(waits) > 20
+    assert waits.count(0) > len(waits) / 2
+
+
 # The rule in single examples
 
 
@@ -409,6 +468,21 @@ def test_a_steady_value():
 def test_a_flapping_value_beside_a_steady_one():
     seen = run(["+a", *["+b", 20, "-b", 10] * 120])
     assert seen[:3600].count("P") <= 2 * 6 * 60, "a takeover for each every 10 minutes"
+
+
+@pytest.mark.parametrize("repeat", [0, 3600])
+@pytest.mark.parametrize(
+    ("good", "waits"),
+    [((599,), 60), ((601,), 0), ((400, "?a", 400), 60), ((601, "?a", 5), 0)],
+)
+def test_good_for_ten_minutes(good, waits, repeat):
+    """Each event takes a second, and so does `-a`."""
+    good = (good[0] - 1, *good[1:])
+    before = ["+a", 100, "-a", *good]
+    seen = run([*before, "+a", 200], repeat)
+    start = 102 + sum(one if isinstance(one, int) else 1 for one in good)
+    assert seen[start - 1] is None
+    assert seen[start:].index("P") == waits
 
 
 def test_a_short_gap_changes_nothing():

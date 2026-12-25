@@ -245,6 +245,83 @@ async def test_a_blip_does_not_hide_a_real_alarm(hass, home, show):
     assert 59 <= alarm - start <= 62
 
 
+async def alarm_long_ago(hass, home, *groups, good=3 * 3600, **options):
+    """A has an alarm for a minute, and is good since then."""
+    await set_up(hass, home, simple("A", critical=50), *groups, **options)
+    hass.states.async_set("sensor.a", "80")
+    await home.wait(60)
+    hass.states.async_set("sensor.a", "10")
+    await home.wait(good)
+
+
+@pytest.mark.parametrize("repeat", [0, 10])
+@pytest.mark.parametrize("length", [40, 90])
+async def test_an_alarm_of_long_ago_is_forgotten(hass, home, show, repeat, length):
+    await alarm_long_ago(hass, home, simple("B"), alert_cooldown=repeat)
+    start = home.clock.now()
+    hass.states.async_set("sensor.a", "80")
+    await home.wait(length)
+    hass.states.async_set("sensor.a", "10")
+    await home.wait(200)
+    (alarm,) = [at for at, _, name in show.visits(start) if name == "A!"]
+    assert alarm - start <= 1
+
+
+@pytest.mark.parametrize(("good", "wait"), [(599, 60), (601, 0)])
+async def test_good_for_ten_minutes_across_a_reload(hass, home, show, good, wait):
+    await alarm_long_ago(hass, home, simple("B"), good=300, alert_cooldown=0)
+    good_from = home.clock.now() - 300
+    loading = hass.async_create_task(
+        hass.config_entries.async_reload(home.entry.entry_id)
+    )
+    while not loading.done():
+        await home.clock.advance(1)
+    await home.wait(good_from + good - home.clock.now())
+    start = home.clock.now()
+    hass.states.async_set("sensor.a", "80")
+    await home.wait(100)
+    (alarm,) = [at for at, _, name in show.visits(start) if name == "A!"]
+    assert alarm - start == pytest.approx(wait, abs=1)
+
+
+async def test_a_sensor_that_is_away_is_not_good(hass, home, show):
+    await alarm_long_ago(hass, home, simple("B"), good=300, alert_cooldown=0)
+    hass.states.async_set("sensor.a", "unavailable")
+    await home.wait(3600)
+    start = home.clock.now()
+    hass.states.async_set("sensor.a", "80")
+    await home.wait(100)
+    (alarm,) = [at for at, _, name in show.visits(start) if name == "A!"]
+    assert alarm - start == pytest.approx(60, abs=1)
+
+
+async def test_a_short_alarm_right_after_another_page(hass, home, show):
+    await alarm_long_ago(hass, home, simple("Oven", critical=50), simple("B"))
+    hass.states.async_set("sensor.oven", "80")
+    await home.wait(65)
+    start = home.clock.now()
+    hass.states.async_set("sensor.a", "80")
+    await home.wait(45)
+    hass.states.async_set("sensor.a", "10")
+    await home.wait(100)
+    assert show.seconds("A!", start) == [pytest.approx(45, abs=1)]
+
+
+@pytest.mark.parametrize("length", [120, 600])
+async def test_an_alarm_during_a_critical_message(hass, home, show, length):
+    await alarm_long_ago(hass, home, simple("B"))
+    start = home.clock.now()
+    await act(
+        hass, "show_message", title="Print failed", severity="critical", duration=length
+    )
+    await home.wait(5)
+    hass.states.async_set("sensor.a", "80")
+    await home.wait(length + 100)
+    alarm = next(at for at, _, name in show.visits(start) if name == "A!")
+    assert alarm - start == pytest.approx(60, abs=1)
+    assert sum(show.seconds("Print failed", start)) == pytest.approx(length, abs=2)
+
+
 async def test_critical_ignores_the_condition_until_it_is_closed(hass, home, show):
     hass.states.async_set("input_boolean.film", "on")
     only_if = [
@@ -1255,7 +1332,10 @@ async def test_whatever_happens_the_rules_hold(hass, home, seed):
     # A new alarm waits only for alarms that are new too.
     for name, start, end in alarms:
         own = [v.at for v in visits if v.name == name and v.reason == "critical"]
-        if any(at < start for at in own):
+        red_until = max(
+            (e for n, _, e in alarms if n == name and e <= start), default=0
+        )
+        if any(at < start for at in own) and start - red_until < 600:
             continue  # it returns, or repeats
         shown_at = min([end, *(at for at in own if at >= start)])
         late = sum(

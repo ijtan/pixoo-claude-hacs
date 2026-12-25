@@ -14,6 +14,8 @@ from .pixelkit.model import MessagePage
 
 LASTED = 60.0
 """A value that was good since its takeover has to be red this long to return."""
+FORGOTTEN = 600.0
+"""After a value was good this long without a break, its next alarm is new."""
 GIVES_WAY = 60.0
 """Seconds after which a critical message lets a new alarm go first."""
 ONCE_MORE = 10.0
@@ -35,6 +37,7 @@ class Value:
     red_since: float | None = None
     shown_at: float | None = None
     """Start of its last takeover that counts."""
+    good_since: float | None = None
     closed: bool = False
     known: bool = False
 
@@ -43,7 +46,13 @@ class Value:
         self.known = critical is not None
         if critical is False:
             self.red_since, self.closed = None, False
-        elif critical and self.red_since is None:
+            if self.good_since is None:
+                self.good_since = now
+            return
+        if self.good_since is not None and now - self.good_since >= FORGOTTEN:
+            self.shown_at = None
+        self.good_since = None
+        if critical and self.red_since is None:
             self.red_since = now
 
     @property
@@ -97,7 +106,7 @@ class Takeover:
     """When it came on the panel."""
     end: float = 0.0
     values: dict[str, float] = field(default_factory=dict)
-    """The values it is about, and since when."""
+    """The values that will count as shown, and since when."""
     counts: bool = False
     _used: float = 0.0
     _since: float | None = None
@@ -287,6 +296,7 @@ class Alarms:
         front.counts = True
         for key, since in front.values.items():
             self.values[key].shown_at = since
+        front.values = {}
 
     def _end(self, now: float, *, counts: bool = False) -> None:
         """Take it from the panel. If it does not count, it starts again."""

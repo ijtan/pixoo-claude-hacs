@@ -2,6 +2,40 @@
 
 What changes for you in each version. Breaking changes come first. Small fixes in between are on the [Releases](https://github.com/ijtan/pixoo-claude-hacs/releases) page.
 
+## 2.3.0
+
+You choose how often each page shows, and what happens on a page comes in front. Also new: a clock and the weather.
+
+![The weather now, tonight and tomorrow on three panels](https://raw.githubusercontent.com/ijtan/pixoo-claude-hacs/main/docs/images/weather.png)
+
+> [!WARNING]
+> **The panel behaves differently.** Your pages and settings are kept.
+>
+> - **A critical value comes back** every 10 minutes until it is good. **Next page** closes it. Before, it took over once. You can change this under **Repeat every** in the options.
+> - **A value that turns amber** brings its page in front once, at most every 10 minutes.
+> - **Messages wait for each other** and for alerts. Before, a new message replaced the one on the panel. Now only one with the same title does.
+> - **No page left** means the Divoom channel, always. This includes a panel whose sensors are all unavailable. The option **Divoom channel when nothing is going on** is now called **Hide usage pages that are not used**.
+> - **A page hidden by its condition** no longer comes in front when a usage level is passed. A critical value is still shown.
+> - **Going back to 2.2.0**: a page that you saved in 2.3.0 loses its condition there and is always shown.
+
+### New
+
+- **How often** for each page: every other turn, every round, every ... minutes, or only when something happens. All rules are in the guide under [What is shown when](https://github.com/ijtan/pixoo-claude-hacs/blob/main/docs/guide.md#what-is-shown-when).
+- **Only show if** takes any condition of Home Assistant, such as a time or a person who is home. Your present conditions go on working.
+- **Clock** and **Weather**: two new pages. Choose **Add page**. See the [guide](https://github.com/ijtan/pixoo-claude-hacs/blob/main/docs/guide.md#clock).
+- **A job that is done or failed** comes in front, also hours later when the panel was off.
+- **Rain** comes in front within the hour before it starts. New rain pages look 3 hours ahead instead of 12.
+- **Flights**: the radar shows an aircraft coming, 30 seconds before it is over you. New pages only show it then. Yours keeps its turns.
+- **Two blueprints** to show a page or a message when something happens, without writing YAML. See [Automations](https://github.com/ijtan/pixoo-claude-hacs/blob/main/docs/automations.md).
+- **Why is this page shown?** The new sensor **Page** (off by default) and the diagnostics tell you.
+
+### Fixed
+
+- **A print that ended while the panel was off** was not shown when it came back.
+- **A long message** could hide an alert for minutes, and many messages stopped the pages.
+- **A page that was interrupted** goes on with the rest of its time.
+- **Diagnostics** no longer contain any weather entity, which is often named after a town.
+
 ## 2.2.0
 
 A page that tells you when it starts to rain, and your photos on the panel.

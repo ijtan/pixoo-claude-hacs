@@ -46,13 +46,13 @@ An aircraft is only shown when nothing else is in front. If something short cove
 
 ### What is critical
 
-A sensor past its [critical level](#alerts), and a message with severity critical. These go before everything else.
+A sensor past its [critical level](#alerts), and a message with severity critical. These go before everything else. **A new alarm never waits; only repeats do.**
 
 - A sensor takes over for 60 seconds, and again every 10 minutes until it is good. In between, its page has its normal turns, in red. You can change both in the [options](#options).
-- Several red values on one page count as one. Alerts of several pages follow each other.
-- All alerts together get at most half of the time, whatever you set. So messages and the other pages always get through.
-- A value that was good and is red again takes over after a minute, so a value that flaps does not own the panel.
-- **Next page** closes it. Then it stays away until the value was good. It does nothing in the first 5 seconds, in case you pressed it for the page before.
+- Several new alarms follow each other. A second red value on a page that is in front already only makes it stay longer.
+- Repeats are the takeovers after the first one, and messages with the same title. Together they get at most half of the time. Red values are new again after the panel was off, and a message is new when it gets critical.
+- A value that was good for a moment has to be red for a minute before it takes over again, so a value that flaps does not own the panel.
+- **Next page** closes an alarm until the value was good. It does nothing in the first 5 seconds, in case you pressed it for the page before.
 
 A usage limit is never critical. It turns red, and comes in front when a level is passed.
 
@@ -60,7 +60,7 @@ A usage limit is never critical. It turns red, and comes in front when a level i
 
 **Only show if** takes the conditions of an automation, such as a time, a person who is home, or several together. The page is hidden unless all of them are met. Only a critical value is shown anyway.
 
-- **Triggered by** is not possible, because a page has no trigger. Use an [automation](automations.md) with **Show page** instead.
+- **Triggered by** is not possible, nor are templates with `trigger` or `this`, because a page has no trigger. Use an [automation](automations.md) with **Show page** instead.
 - If an entity in a condition does not exist, the page stays hidden and a repair tells you.
 - In a template, Home Assistant treats an entity that does not exist as unknown. There is no repair for that, and the page does what the template says.
 

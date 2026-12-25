@@ -11,7 +11,7 @@ You choose how often each page shows, and what happens on a page comes in front.
 > [!WARNING]
 > **The panel behaves differently.** Your pages and settings are kept.
 >
-> - **A critical value comes back** every 10 minutes until it is good. **Next page** closes it. Before, it took over once. You can change this under **Repeat every** in the options.
+> - **A critical value comes back** every 10 minutes until it is good, and when the panel was off. **Next page** closes it. Before, it took over once. You can change this under **Repeat every** in the options. A new alarm never waits; only repeats do.
 > - **Usage** also comes in front at 95 %, next to 50, 75, 90 and 100 %.
 > - **A value that turns amber** brings its page in front once, at most every 10 minutes.
 > - **Messages wait for each other** and for alerts. Before, a new message replaced the one on the panel. Now only one with the same title does, and it does not start the time again.
@@ -22,7 +22,7 @@ You choose how often each page shows, and what happens on a page comes in front.
 ### New
 
 - **How often** for each page: every other turn, every round, every ... minutes, or only when something happens. All rules are in the guide under [What is shown when](https://github.com/ijtan/pixoo-claude-hacs/blob/main/docs/guide.md#what-is-shown-when).
-- **Only show if** takes the conditions of an automation, such as a time or a person who is home. Only **Triggered by** is not possible. Your present conditions go on working.
+- **Only show if** takes the conditions of an automation, such as a time or a person who is home. Only what needs a trigger is not possible. Your present conditions go on working.
 - **Clock** and **Weather**: two new pages. Choose **Add page**. See the [guide](https://github.com/ijtan/pixoo-claude-hacs/blob/main/docs/guide.md#clock).
 - **A job that is done or failed** comes in front, also hours later when the panel was off.
 - **Rain** comes in front within the hour before it starts. New rain pages look 3 hours ahead instead of 12.

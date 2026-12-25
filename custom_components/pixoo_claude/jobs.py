@@ -103,7 +103,8 @@ class JobProgress:
         job = cls(running=bool(data.get("running")))
         ended = dt_util.parse_datetime(str(data.get("ended")))
         if ended is not None:
-            job.ended_at = now - (dt_util.utcnow() - ended).total_seconds()
+            ago = (dt_util.utcnow() - dt_util.as_utc(ended)).total_seconds()
+            job.ended_at = now - max(0.0, ago)
             job.ended_lit = lit - (to_number(data.get("seconds_shown")) or 0.0)
         job.was_shown = bool(data.get("was_shown"))
         job.outcome = str(data.get("outcome") or "")
@@ -163,7 +164,10 @@ class JobSource:
             ):
                 # Without a state nobody can tell how it ended meanwhile.
                 return JobProgress()
-            return JobProgress.from_dict(saved, now, lit.at(now))
+            try:
+                return JobProgress.from_dict(saved, now, lit.at(now))
+            except ValueError, OverflowError:
+                return JobProgress()  # somebody changed the file
 
         self._job = memory.keep(
             f"job:{key}", (self._state_entity, self._active), restored

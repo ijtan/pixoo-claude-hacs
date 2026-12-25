@@ -66,6 +66,7 @@ PAGE_TYPES = {
     "clock": model.ClockPage,
     "weather": model.WeatherPage,
     "photo": model.PhotoPage,
+    "moon": model.MoonPage,
 }
 ENUMS = {
     "severity": lambda v: (
@@ -164,6 +165,8 @@ def build(cls: type, data: dict[str, Any]) -> Any:
         )
     if "flight" in out:
         out["flight"] = build(model.Flight, out["flight"])
+    if out.get("shade"):
+        out["shade"] = build(model.Shade, out["shade"])
     if "flights" in out:
         out["flights"] = tuple(build(model.Flight, item) for item in out["flights"])
     if "hours" in out:

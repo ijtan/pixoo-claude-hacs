@@ -60,6 +60,8 @@ class _Face:
     """Nothing left: draw the outline of the bar only."""
     left: bool = False
     """The number is what remains, not what was used."""
+    warning: str = ""
+    """The day it runs out, long before the reset."""
 
 
 def _face(meter: Meter, style: Style, theme: Theme, lit: bool) -> _Face:
@@ -115,6 +117,11 @@ def _face(meter: Meter, style: Style, theme: Theme, lit: bool) -> _Face:
         word="OUT" if style.show_remaining else "FULL",
         hollow=full and style.show_remaining,
         left=style.show_remaining,
+        warning=(
+            f"OUT {label_text(meter.runs_out)}"
+            if meter.runs_out and not full and old is None
+            else ""
+        ),
     )
 
 
@@ -195,6 +202,8 @@ def _single(canvas: Canvas, box: Box, face: _Face, theme: Theme) -> None:
     _bar(canvas, bar, face, theme)
     if face.full:
         canvas.centred(foot, foot.y + 1, face.word, MEDIUM, face.ink)
+    elif face.warning:
+        canvas.centred(foot, foot.y + 1, face.warning, MEDIUM, theme.warn)
     elif face.time:
         time = fit_value(face.time, (LARGE, MEDIUM, SMALL), foot.w)
         x = foot.x + (foot.w - time.width) // 2
@@ -221,6 +230,8 @@ def _half(canvas: Canvas, box: Box, face: _Face, theme: Theme) -> None:
     if face.full:
         text, font = fit(face.word, (MEDIUM, SMALL), left)
         canvas.text(line.x, line.bottom - font.height, text, font, face.ink)
+    elif face.warning:
+        _runs_out(canvas, line.x, line.bottom, left, face, theme)
     elif face.time:
         time = fit_value(face.time, (MEDIUM, SMALL), left)
         time.draw(canvas, line.x, line.bottom - time.height, theme.ink, face.side)
@@ -248,7 +259,7 @@ def _three(canvas: Canvas, faces: list[_Face], theme: Theme) -> None:
     ):
         x, y = BODY.right - value.width, box.y + 1 + LARGE.height - value.height
         value.draw(canvas, x, y, face.ink, face.ink if waits else theme.muted)
-        draw_label(canvas, box.x, box.y, left, face.label, theme.muted)
+        _name(canvas, box.x, box.y, left, face, theme)
         foot = Box(box.x, box.y + 7, length, 5)
         if text:
             ink = face.ink if face.full else face.side
@@ -268,7 +279,7 @@ def _line(canvas: Canvas, box: Box, face: _Face, theme: Theme) -> None:
     top = y + MEDIUM.height - value.height
     value.draw(canvas, box.right - value.width, top, face.ink, unit)
     left = box.w - value.width - 3
-    draw_label(canvas, box.x, y + 1, left, face.label, theme.muted)
+    _name(canvas, box.x, y + 1, left, face, theme)
     brief, ink = (face.word, face.ink) if face.full else (face.brief, face.side)
     if brief:
         canvas.rightward(foot.right, foot.y, brief, SMALL, ink)
@@ -281,7 +292,7 @@ def _block(canvas: Canvas, box: Box, face: _Face, theme: Theme) -> None:
     The time stands right above the end of its own bar, so there is no doubt
     which meter it belongs to.
     """
-    draw_label(canvas, box.x, box.y, box.w, face.label, theme.muted)
+    _name(canvas, box.x, box.y, box.w, face, theme)
     line = Box(box.x, box.y + 7, box.w, LARGE.height)
     if face.full and face.time:
         value = fit_value(face.time, (LARGE, MEDIUM), line.w)
@@ -317,7 +328,9 @@ def _tall(canvas: Canvas, box: Box, face: _Face, theme: Theme) -> None:
     unit = face.ink if waits else theme.muted
     value.draw(canvas, box.x, box.y + 9, face.ink, unit)
     line = box.y + 28
-    if face.time and not face.full:
+    if face.warning:
+        _runs_out(canvas, box.x, line + MEDIUM.height, box.w, face, theme)
+    elif face.time and not face.full:
         time = fit_value(face.time, (MEDIUM, SMALL), box.w)
         time.draw(canvas, box.x, line, theme.ink, face.side)
     else:
@@ -325,6 +338,32 @@ def _tall(canvas: Canvas, box: Box, face: _Face, theme: Theme) -> None:
         text, font = fit(face.word if face.full else face.note, (MEDIUM, SMALL), box.w)
         canvas.text(box.x, line, text, font, ink)
     _bar(canvas, Box(box.x, box.y + 39, box.w, 5), face, theme)
+
+
+def _runs_out(
+    canvas: Canvas, x: int, bottom: int, width: int, face: _Face, theme: Theme
+) -> None:
+    """Draw the warning with its lower edge above ``bottom``."""
+    font = MEDIUM if MEDIUM.width(face.warning) <= width else SMALL
+    word, _, day = face.warning.partition(" ")
+    y = bottom - font.height
+    canvas.text(x, y, word, font, theme.warn)
+    # In two parts, because the gap is then one narrower and OUT MON fits half a page.
+    canvas.text(x + font.width(f"{word} "), y, day, font, theme.warn)
+
+
+def _name(
+    canvas: Canvas, x: int, y: int, width: int, face: _Face, theme: Theme
+) -> None:
+    """Draw the label of a small meter.
+
+    There is no other room for the warning. A day in place of the reset time would
+    be taken for the day of the reset.
+    """
+    if face.warning:
+        _runs_out(canvas, x, y + SMALL.height, width, face, theme)
+    else:
+        draw_label(canvas, x, y, width, face.label, theme.muted)
 
 
 def _bar(canvas: Canvas, box: Box, face: _Face, theme: Theme) -> None:

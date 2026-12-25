@@ -31,6 +31,8 @@ CONF_HIGHLIGHTS: Final = "highlights"
 CONF_THEME: Final = "theme"
 CONF_PAGE_DOTS: Final = "page_dots"
 CONF_COMBINE_USAGE: Final = "combine_usage"
+# Entry options since 2.4.0
+CONF_RUNS_OUT: Final = "runs_out"
 
 DEFAULT_OPTIONS: Final[dict[str, object]] = {
     CONF_CLAUDE_ENABLED: True,
@@ -49,6 +51,7 @@ DEFAULT_OPTIONS: Final[dict[str, object]] = {
     CONF_SHOW_CLOCK: True,
     CONF_THEME: "dark",
     CONF_PAGE_DOTS: False,
+    CONF_RUNS_OUT: True,
 }
 
 # Sensor subentry, version 1.1
@@ -116,6 +119,9 @@ CONF_TEMPERATURE_ENTITY: Final = "temperature_entity"
 CONF_TIME_FORMAT: Final = "time_format"
 CONF_DATE_FORMAT: Final = "date_format"
 
+CONF_EVENINGS: Final = "evenings"
+CONF_ECLIPSES: Final = "eclipses"
+
 CONF_ALBUM: Final = "album"
 CONF_ALBUM_PARENT: Final = "album_parent"
 # Version 2.2.0 reads this instead of how often.
@@ -129,12 +135,16 @@ KIND_RAIN: Final = "rain"
 KIND_PHOTOS: Final = "photos"
 KIND_CLOCK: Final = "clock"
 KIND_WEATHER: Final = "weather"
+KIND_MOON: Final = "moon"
 
 TIME_24: Final = "24"
 TIME_12: Final = "12"
 DATE_WEEKDAY: Final = "weekday"
 DATE_DAY_MONTH: Final = "day_month"
 DATE_MONTH_DAY: Final = "month_day"
+
+EVENINGS_FULL: Final = "full"
+EVENINGS_EVERY: Final = "every"
 
 PHOTOS_IN_TURN: Final = "in_turn"
 PHOTOS_WHEN_IDLE: Final = "when_idle"
@@ -147,6 +157,8 @@ ALTITUDE_AUTO: Final = "auto"
 ALTITUDE_UNITS: Final = ("ft", "m")
 DEFAULT_AHEAD_HOURS: Final = 3
 DEFAULT_LEAST_MM: Final = 0.3
+DEFAULT_MOON_SECONDS: Final = 30
+"""It comes once an evening, so there must be time to see it."""
 
 # Usage pages
 MILESTONES: Final = (50, 75, 90, 95, 100)

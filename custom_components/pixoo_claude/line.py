@@ -43,6 +43,8 @@ class Reason(StrEnum):
     USAGE = "usage"
     FINISHED = "finished"
     RAIN = "rain"
+    MOON = "moon"
+    ECLIPSE = "eclipse"
     CRITICAL = "critical"
 
 

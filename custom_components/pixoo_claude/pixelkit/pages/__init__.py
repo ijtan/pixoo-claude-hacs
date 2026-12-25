@@ -7,6 +7,7 @@ from ..model import (
     ClockPage,
     JobPage,
     MessagePage,
+    MoonPage,
     OverheadPage,
     Page,
     PhotoPage,
@@ -22,6 +23,7 @@ from . import (
     clock,
     job,
     message,
+    moon,
     overhead,
     photo,
     radar,
@@ -61,6 +63,8 @@ def compose(page: Page, style: Style, phase: int | None = None) -> Canvas:
             clock.draw(canvas, page, theme)
         case WeatherPage():
             weather.draw(canvas, page, theme)
+        case MoonPage():
+            moon.draw(canvas, page, theme)
         case PhotoPage():
             # Edge to edge. A line along the bottom would look like a fault in it.
             photo.draw(canvas, page)
@@ -86,5 +90,5 @@ def count_frames(page: Page) -> int:
             return overhead.frames(page)
         case RainPage():
             return rain.frames(page)
-        case ClockPage() | WeatherPage() | PhotoPage():
+        case ClockPage() | WeatherPage() | PhotoPage() | MoonPage():
             return 0

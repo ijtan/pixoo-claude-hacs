@@ -83,6 +83,8 @@ class Meter:
     brand: str = "claude"
     owner: str = ""
     """Name of the account, when there is more than one of the same brand."""
+    runs_out: str = ""
+    """Day on which it will be used up, such as "Thu", when that is before the reset."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -320,6 +322,37 @@ class PhotoPage:
     """64x64 pixels as RGB, from ``photo.shrink``."""
 
 
+@dataclass(frozen=True, slots=True)
+class Shade:
+    """What covers a part of the sun or the moon. Lengths are in the radius of that."""
+
+    right: float
+    up: float
+    """Where the middle of what covers it is."""
+    size: float
+    covered: float
+    """How much of the disc is covered, 0 to 1."""
+    sun: bool = False
+    """The moon is before the sun, not the shadow of the earth on the moon."""
+
+
+@dataclass(frozen=True, slots=True)
+class MoonPage:
+    """The moon as it stands in the sky at home, or an eclipse."""
+
+    title: str
+    """Not drawn. The picture says what it is about."""
+    lit: float = 1.0
+    """How much of the disc is lit, 0 to 1."""
+    sunward: float = 270
+    """Where the lit side is, in degrees clockwise from the top."""
+    north: float = 0
+    """Where the north of the moon is. South of the equator that is below."""
+    rises: str = ""
+    """Clock time already formatted, while the moon is down."""
+    shade: Shade | None = None
+
+
 type Page = (
     UsagePage
     | SensorPage
@@ -331,6 +364,7 @@ type Page = (
     | ClockPage
     | WeatherPage
     | PhotoPage
+    | MoonPage
 )
 
 

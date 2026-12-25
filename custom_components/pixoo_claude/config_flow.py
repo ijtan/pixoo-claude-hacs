@@ -81,7 +81,9 @@ from .const import (
     CONF_DIRECTION,
     CONF_DONE_MINUTES,
     CONF_DWELL,
+    CONF_ECLIPSES,
     CONF_ENTITY_ID,
+    CONF_EVENINGS,
     CONF_EVERY_MINUTES,
     CONF_FINISH_ENTITY,
     CONF_FLASH_THRESHOLD,
@@ -112,6 +114,7 @@ from .const import (
     CONF_RADAR_KM,
     CONF_REMAINING_ENTITY,
     CONF_RESET_ENTITY,
+    CONF_RUNS_OUT,
     CONF_SENSORS,
     CONF_SHOW_CLOCK,
     CONF_SHOW_ENTITY,
@@ -134,13 +137,17 @@ from .const import (
     DEFAULT_DONE_MINUTES,
     DEFAULT_HISTORY_HOURS,
     DEFAULT_LEAST_MM,
+    DEFAULT_MOON_SECONDS,
     DEFAULT_OPTIONS,
     DEFAULT_OVERHEAD_KM,
     DOMAIN,
+    EVENINGS_EVERY,
+    EVENINGS_FULL,
     HIGH_IS_BAD,
     KIND_CLOCK,
     KIND_FLIGHTS,
     KIND_JOB,
+    KIND_MOON,
     KIND_PHOTOS,
     KIND_RAIN,
     KIND_SENSORS,
@@ -368,6 +375,7 @@ OPTIONS_SCHEMA = vol.Schema(
         vol.Required(CONF_CODEX_ENABLED): BooleanSelector(),
         vol.Required(CONF_COMBINE_USAGE): BooleanSelector(),
         vol.Required(CONF_INVERT): BooleanSelector(),
+        vol.Required(CONF_RUNS_OUT): BooleanSelector(),
         vol.Required(CONF_PAGE_SECONDS): _number(2, 600, "s"),
         vol.Required(CONF_BARS_PER_PAGE): _number(1, MAX_PER_PAGE),
         vol.Required(CONF_CLOUD_WHEN_IDLE): BooleanSelector(),
@@ -706,6 +714,7 @@ class PageFlow(ConfigSubentryFlow):
                 KIND_PHOTOS,
                 KIND_CLOCK,
                 KIND_WEATHER,
+                KIND_MOON,
             ],
         )
 
@@ -733,6 +742,7 @@ class PageFlow(ConfigSubentryFlow):
             KIND_PHOTOS: self.async_step_photos,
             KIND_CLOCK: self.async_step_clock,
             KIND_WEATHER: self.async_step_weather,
+            KIND_MOON: self.async_step_moon,
         }
         step = steps.get(self._data.get(CONF_KIND, ""), self.async_step_sensors)
         return await step()
@@ -1088,6 +1098,32 @@ class PageFlow(ConfigSubentryFlow):
         return self._page_form(
             KIND_WEATHER, schema, _in_sections(schema, shown), errors
         )
+
+    async def async_step_moon(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Choose the evenings, and whether eclipses count."""
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_TITLE): TextSelector(),
+                vol.Required(CONF_EVENINGS, default=EVENINGS_FULL): _choice(
+                    [EVENINGS_FULL, EVENINGS_EVERY], "evenings"
+                ),
+                vol.Required(CONF_ECLIPSES, default=True): BooleanSelector(),
+                vol.Required(
+                    CONF_TIME_FORMAT, default=usual_time_format(self.hass)
+                ): _choice([TIME_24, TIME_12], "time_format"),
+                vol.Required(SECTION_WHEN): _when_section(KIND_MOON),
+            }
+        )
+        errors: dict[str, str] = {}
+        shown = self._data or {CONF_TITLE: "Moon", CONF_DWELL: DEFAULT_MOON_SECONDS}
+        if user_input is not None:
+            shown = _flat(user_input)
+            if CONF_TITLE in shown:
+                return await self._continue(KIND_MOON, shown, schema, user_input)
+            errors[CONF_TITLE] = "title_needed"
+        return self._page_form(KIND_MOON, schema, _in_sections(schema, shown), errors)
 
     async def async_step_photos(
         self, user_input: dict[str, Any] | None = None

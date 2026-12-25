@@ -42,6 +42,7 @@
           "codex_enabled": "Codex usage page",
           "combine_usage": "Claude and Codex on one page",
           "invert": "Show what is left instead of what is used",
+          "runs_out": "Say when the week runs out",
           "page_seconds": "Seconds per page",
           "bars_per_page": "Sensors per automatic page",
           "cloud_when_idle": "Hide usage pages that are not used"
@@ -51,6 +52,7 @@
           "codex_enabled": "Appears by itself when the Codex Usage integration is installed.",
           "combine_usage": "Saves a page, with smaller text. Also works for two accounts of the same service.",
           "invert": "Colours still follow what is used, so a nearly empty bar is red.",
+          "runs_out": "OUT THU means that at this pace the week of Claude or Codex is used up on Thursday, at least a day before it resets. It is an estimate, and only shown once half of the week is used.",
           "page_seconds": "A page can have its own time.",
           "bars_per_page": "Sensors that you did not put on a page share automatic pages.",
           "cloud_when_idle": "Claude, Codex and your own usage pages are hidden while nothing of their limits is used. When no page is left, the panel shows its own Divoom channel."
@@ -202,7 +204,8 @@
             "rain": "Rain",
             "photos": "Photos",
             "clock": "Clock",
-            "weather": "Weather"
+            "weather": "Weather",
+            "moon": "Moon"
           },
           "menu_option_descriptions": {
             "sensors": "One to four of your sensors together",
@@ -212,7 +215,8 @@
             "rain": "When it starts or stops, shown only when rain is near",
             "photos": "An album, a different photo each time",
             "clock": "The time, large, with the date",
-            "weather": "Now, tonight and tomorrow"
+            "weather": "Now, tonight and tomorrow",
+            "moon": "Once in the evening around full moon, and eclipses"
           }
         },
         "sensors": {
@@ -550,6 +554,40 @@
             }
           }
         },
+        "moon": {
+          "title": "Moon page",
+          "description": "Shows the moon as it stands in the sky at your home. It comes in front once in the evening, when it is dark and the moon is up. All of it is worked out from the location in Home Assistant, without the internet.",
+          "data": {
+            "title": "Title",
+            "evenings": "Evenings",
+            "eclipses": "Eclipses",
+            "time_format": "Time"
+          },
+          "data_description": {
+            "title": "For the Show page action. It is not drawn.",
+            "evenings": "Around full moon is three or four evenings in a row. With every evening there is a break from about a week after full moon until new moon, because the moon then rises after midnight.",
+            "eclipses": "Shows what can be seen of an eclipse of the sun or the moon from your home, when it starts and at its best. Never look at the sun without eclipse glasses.",
+            "time_format": "For the time when the moon rises."
+          },
+          "sections": {
+            "when": {
+              "name": "When and how long",
+              "description": "With conditions under Only show if, the page is hidden unless all of them are met.",
+              "data": {
+                "how_often": "How often",
+                "every_minutes": "Minutes",
+                "dwell": "Seconds on screen",
+                "only_if": "Only show if"
+              },
+              "data_description": {
+                "how_often": "It comes in front by itself, once in the evening. An eclipse also has normal turns while it lasts.",
+                "every_minutes": "The page gets the next free turn when it was not shown for this long.",
+                "dwell": "It comes once an evening, so give people time to see it. Leave empty to use the time set for all pages.",
+                "only_if": "Leave empty to always show the page. With conditions, it is hidden unless all of them are met, for example at some hours or while somebody is home."
+              }
+            }
+          }
+        },
         "states": {
           "title": "Which states count",
           "description": "Choose at least one state. If the device is off now, its states may be missing from the list. Type them instead, for example running.",
@@ -623,6 +661,8 @@
               "usage": "A usage level was passed",
               "finished": "The job ended",
               "rain": "Rain is about to start",
+              "moon": "The moon is up tonight",
+              "eclipse": "An eclipse",
               "critical": "A value is critical"
             }
           }
@@ -870,6 +910,12 @@
         "weekday": "Weekday and day (Wed 24)",
         "day_month": "Day and month (24 Dec)",
         "month_day": "Month and day (Dec 24)"
+      }
+    },
+    "evenings": {
+      "options": {
+        "full": "Around full moon",
+        "every": "Every evening on which the moon is up"
       }
     }
   }

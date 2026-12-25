@@ -35,6 +35,7 @@ from .const import (
     CONF_ONLY_IF,
     CONF_PAGE_DOTS,
     CONF_PAGE_SECONDS,
+    CONF_RUNS_OUT,
     CONF_SENSORS,
     CONF_SHOW_CLOCK,
     CONF_SHOW_ENTITY,
@@ -44,6 +45,7 @@ from .const import (
     KIND_CLOCK,
     KIND_FLIGHTS,
     KIND_JOB,
+    KIND_MOON,
     KIND_PHOTOS,
     KIND_RAIN,
     KIND_USAGE,
@@ -57,6 +59,7 @@ from .history import HistoryCache
 from .jobs import JobBook, JobSource, LitTime
 from .line import Item, Level, Line, Reason
 from .models import PixooConfigEntry, Scene, Slot
+from .moon import MoonSource
 from .outlook import OutlookSource
 from .photos import PhotoSource
 from .pixelkit.model import (
@@ -64,6 +67,7 @@ from .pixelkit.model import (
     JobPage,
     Layout,
     MessagePage,
+    MoonPage,
     OverheadPage,
     Page,
     PhotoPage,
@@ -165,6 +169,7 @@ class Director:
         self._dark_since: float | None = None
         self._book: JobBook = memory.keep("jobs", None, JobBook)
         self._book.jobs.clear()
+        self._book.moons.clear()
         self._problem_changed: Callable[[], None] = lambda: None
         self._broken: set[str] = set()
         self._on_panel: Slot | None = None
@@ -183,6 +188,7 @@ class Director:
         self._rain: dict[str, RainSource] = {}
         self._clocks: dict[str, ClockSource] = {}
         self._outlooks: dict[str, OutlookSource] = {}
+        self._moons: dict[str, MoonSource] = {}
         self._photos: dict[str, PhotoSource] = {}
         self._photo_lock = asyncio.Lock()
         self._pages: list[PageSource] = []
@@ -269,7 +275,11 @@ class Director:
         self, account: AccountConfig, memory: Memory, dwell: float
     ) -> PageSource:
         source = UsageSource(
-            self._hass, account, memory, float(self.options[CONF_FLASH_THRESHOLD])
+            self._hass,
+            account,
+            memory,
+            float(self.options[CONF_FLASH_THRESHOLD]),
+            tells_end=bool(self.options[CONF_RUNS_OUT]),
         )
         self._usage[account.key] = source
 
@@ -344,6 +354,19 @@ class Director:
             )
             self._outlooks[key] = outlook
             page = PageSource(key, title, dwell, outlook.page)
+            self._pages.append(page)
+        elif kind == KIND_MOON:
+            moon = MoonSource(
+                self._hass,
+                key,
+                title,
+                data,
+                memory,
+                lambda: self._book.saved.pop(key, None),
+            )
+            self._moons[key] = moon
+            self._book.moons[key] = moon.seen.what
+            page = PageSource(key, title, dwell, moon.page)
             self._pages.append(page)
         elif kind == KIND_PHOTOS:
             photos = PhotoSource(
@@ -564,6 +587,33 @@ class Director:
                     on_shown=job.end_shown,
                     waits=True,
                 )
+
+    def _bring_moons_forward(self, now: float) -> None:
+        """Show the moon once an evening, and an eclipse when it starts and peaks."""
+        there = {item.source for item in self._line.of(Level.EVENT)}
+        for page in self._pages:
+            moon = self._moons.get(page.key)
+            if moon is None or not self._is_open(page):
+                continue
+            if (what := self._safely(moon.title, moon.news)) is None:
+                continue
+            reason = Reason.MOON if what.endswith("evening") else Reason.ECLIPSE
+            if f"{reason}:{page.key}" not in there:
+                self._bring_forward(
+                    page,
+                    reason,
+                    page.build,
+                    now,
+                    is_true=partial(_is_still, moon, what),
+                    on_shown=partial(self._moon_shown, page.key, what),
+                    waits=True,
+                )
+
+    def _moon_shown(self, key: str, what: str, now: float) -> None:
+        """Remember it, also over a restart of Home Assistant."""
+        self._moons[key].was_shown(what)
+        self._book.moons[key] = self._moons[key].seen.what
+        self._book.keep(now, self._lit.at(now))
 
     def _bring_aircraft_forward(self, now: float) -> None:
         """Show an aircraft that comes, and while it is overhead.
@@ -797,6 +847,7 @@ class Director:
         self._line.tidy(now, self._dark_since)
         alarm = self._alarms.first(now)
         self._bring_jobs_forward(now)
+        self._bring_moons_forward(now)
         self._bring_aircraft_forward(now)
         contents = {
             page.key: content
@@ -834,9 +885,16 @@ class Director:
         return Scene(slot, self._next_change(now, ends, slot))
 
     def _often(self, page: PageSource, now: float) -> Often:
-        """Return how often a page takes its turn. What just ended has normal turns."""
-        job = self._jobs.get(page.key)
-        return Often.ROUND if job is not None and job.has_ended(now) else page.often
+        """Return how often a page takes its turn.
+
+        A job that just ended has normal turns, and so has an eclipse.
+        """
+        job, moon = self._jobs.get(page.key), self._moons.get(page.key)
+        if (job is not None and job.has_ended(now)) or (
+            moon is not None and self._safely(moon.title, moon.eclipse_now) is not None
+        ):
+            return Often.ROUND
+        return page.often
 
     def shown(self, slot: Slot, now: float) -> None:
         """Take note of what is on the panel, and start its time."""
@@ -1028,7 +1086,13 @@ def _worst(content: Page) -> Severity:
         )
     if isinstance(
         content,
-        RadarPage | OverheadPage | RainPage | PhotoPage | ClockPage | WeatherPage,
+        RadarPage
+        | OverheadPage
+        | RainPage
+        | PhotoPage
+        | ClockPage
+        | WeatherPage
+        | MoonPage,
     ):
         return Severity.OK
     return content.severity
@@ -1044,6 +1108,10 @@ _REASONS = {
 
 def _is_amber(sensors: Iterable[SensorSource], now: float) -> bool:
     return any(sensor.judge.severity(now) >= Severity.WARN for sensor in sensors)
+
+
+def _is_still(moon: MoonSource, what: str, _now: float) -> bool:
+    return moon.worth_a_look() == what
 
 
 def _overhead_page(

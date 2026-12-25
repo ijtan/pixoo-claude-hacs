@@ -5,10 +5,9 @@ import random
 
 import pytest
 
-from custom_components.pixoo_claude.alarms import LASTED, PAUSE, Alarm
 from custom_components.pixoo_claude.line import (
     FAIR_SHARE,
-    SHORTEST_ALERT,
+    SHORTEST_EVENT,
     UNSEEN_LIMIT,
     Item,
     Level,
@@ -233,6 +232,12 @@ class Desk:
                 self.seen.append((self.now, name))
             self.now += step
 
+    def alarm(self, seconds):
+        """Let an alarm be in front, which the line only hears about."""
+        self.seen.append((self.now, "!"))
+        self.line.shown("alarm", self.now, alarm=True)
+        self.now += seconds
+
     @property
     def order(self):
         return "".join(name for _, name in self.seen)
@@ -260,9 +265,9 @@ def test_a_long_event_that_came_back_does_not_only_flash_up():
     desk.add(Level.EVENT, "a", 60)
     desk.add(Level.EVENT, "b", 10)
     desk.go(FAIR_SHARE - 1)
-    desk.add(Level.CRITICAL, "x", 10)
+    desk.alarm(10)
     desk.go(100)
-    assert desk.order == "axaba-"
+    assert desk.order == "a!aba-"
     assert desk.seen[3][0] - desk.seen[2][0] == SHORTEST_PIECE
 
 
@@ -272,17 +277,6 @@ def test_a_long_event_that_is_nearly_done_ends_first():
     desk.add(Level.EVENT, "b", 10)
     desk.go(60)
     assert desk.order == "ab-"
-
-
-def test_critical_goes_first_each_for_its_full_time():
-    desk = Desk()
-    desk.add(Level.EVENT, "e", 20)
-    desk.go(5)
-    desk.add(Level.CRITICAL, "x", 60)
-    desk.go(5)
-    desk.add(Level.CRITICAL, "y", 60)
-    desk.go(200)
-    assert desk.seen == [(0, "e"), (5, "x"), (65, "y"), (125, "e"), (140, "-")]
 
 
 def test_the_page_somebody_asked_for_is_under_everything():
@@ -306,15 +300,14 @@ def test_a_newer_one_of_the_same_source_takes_the_place():
     assert desk.seen == [(0, "a"), (10, "b"), (30, "c"), (40, "-")]
 
 
-@pytest.mark.parametrize("level", [Level.EVENT, Level.CRITICAL])
 @pytest.mark.parametrize("sources", ["a", "abc"])
 @pytest.mark.parametrize("every", [1, 4, 10, 25])
 @pytest.mark.parametrize("seconds", [15, 60])
-def test_all_repeats_together_get_half_of_the_time(level, sources, every, seconds):
+def test_all_repeats_together_get_half_of_the_time(sources, every, seconds):
     desk = Desk()
     for _ in range(7200 // every):
         for name in sources:
-            desk.add(level, name, seconds)
+            desk.add(Level.EVENT, name, seconds)
         desk.go(every)
     took = sum(b - a for (a, name), (b, _) in pairwise(desk.seen) if name in sources)
     first = seconds * len(sources)
@@ -329,39 +322,6 @@ def test_a_repeat_waits_for_nothing_after_a_quiet_time():
     desk.add(Level.EVENT, "a", 15)
     desk.go(20)
     assert desk.seen == [(0, "a"), (15, "-"), (20, "a"), (35, "-")]
-
-
-@pytest.mark.parametrize("shown", [3, 60, 600])
-def test_what_gets_worse_is_new(shown):
-    desk = Desk()
-    for _ in range(3):  # until it has to wait
-        desk.add(Level.EVENT, "a", shown)
-        desk.go(shown + 1)
-    desk.add(Level.CRITICAL, "a", 10, severity=2)
-    start = desk.now
-    desk.go(1)
-    assert desk.line.on_panel.level is Level.CRITICAL
-    assert desk.line.on_panel.created == start
-    desk.go(20)
-    for severity in (0, 2):  # it goes up and down
-        desk.add(
-            Level.CRITICAL if severity else Level.EVENT, "a", 10, severity=severity
-        )
-    assert all(item.repeat for item in desk.line._items)
-
-
-def test_a_new_alarm_waits_for_no_repeat():
-    desk = Desk()
-    for _ in range(2):
-        desk.add(Level.CRITICAL, "a", 60)
-        desk.go(61)
-    desk.go(60)
-    desk.add(Level.CRITICAL, "a", 60)
-    desk.go(10)
-    desk.add(Level.CRITICAL, "n", 60)
-    desk.go(200)
-    assert desk.order.endswith("ana-")
-    assert desk.seen[-3][0] == desk.seen[-4][0] + 10
 
 
 def test_a_repeated_message_lets_the_others_through():
@@ -404,12 +364,13 @@ def test_old_news_is_dropped():
     assert desk.order == "abcdefghijklmnopqrsty-", "ten minutes, and what may wait"
 
 
-def test_what_waits_for_something_critical_is_not_late():
+def test_what_waits_for_an_alarm_is_not_late():
     desk = Desk()
-    desk.add(Level.CRITICAL, "x", 3000)
+    desk.alarm(5)
     desk.add(Level.EVENT, "a", 10)
-    desk.go(3100)
-    assert desk.order == "xa-"
+    desk.now += 3000
+    desk.go(100)
+    assert desk.order == "!a-"
 
 
 @pytest.mark.parametrize(("away", "left"), [(60, "ab"), (UNSEEN_LIMIT + 1, "b")])
@@ -424,50 +385,14 @@ def test_what_waits_for_a_panel_that_is_away(away, left):
 def test_what_is_no_longer_true_leaves_after_a_moment():
     good = {"now": False}
     desk = Desk()
-    desk.add(Level.CRITICAL, "x", 60, is_true=lambda _: not good["now"])
+    desk.add(Level.EVENT, "x", 60, is_true=lambda _: not good["now"])
     desk.go(1)
     good["now"] = True
     desk.go(10)
-    assert desk.seen == [(0, "x"), (SHORTEST_ALERT, "-")]
-    desk.add(Level.CRITICAL, "y", 60, is_true=lambda _: False)
+    assert desk.seen == [(0, "x"), (SHORTEST_EVENT, "-")]
+    desk.add(Level.EVENT, "y", 60, is_true=lambda _: False)
     desk.go(1)
     assert desk.order == "x-", "it never came"
-
-
-# When a critical value takes over
-
-
-def test_an_alarm_repeats_and_can_be_closed():
-    alarm = Alarm()
-    alarm.observe(True, 100)
-    assert alarm.due(300) == 100
-    alarm.tell(100)
-    assert alarm.due(300) == 400
-    assert alarm.due(0) is None, "only once"
-    alarm.observe(None, 200)
-    assert alarm.due(300) == 400, "nobody knows, so nothing changes"
-    alarm.closed = True
-    assert alarm.due(300) is None
-
-
-@pytest.mark.parametrize("repeat", [0, 60, 600])
-def test_a_value_that_was_good_is_new(repeat):
-    alarm = Alarm()
-    alarm.observe(True, 100)
-    alarm.tell(100)
-    alarm.closed = True
-    alarm.observe(False, 300)
-    alarm.observe(True, 310)
-    assert alarm.due(repeat) == 310 + LASTED, "it lasts, so it is no blip"
-    alarm.observe(False, 660)
-    alarm.observe(True, 670)
-    assert alarm.due(repeat) == 100 + PAUSE
-    alarm.observe(False, 5000)
-    alarm.observe(True, 5010)
-    assert alarm.due(repeat) == 5010
-    alarm.tell(5010)
-    alarm.forget()
-    assert alarm.due(repeat) == 5010, "after the dark it is news"
 
 
 # Anything at any time

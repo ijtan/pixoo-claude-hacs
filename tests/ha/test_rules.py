@@ -14,7 +14,7 @@ from custom_components.pixoo_claude.diagnostics import (
     async_get_config_entry_diagnostics,
 )
 from custom_components.pixoo_claude.jobs import JobSource
-from custom_components.pixoo_claude.line import LONGEST_WAIT, Level, _rank
+from custom_components.pixoo_claude.line import LONGEST_WAIT, Level
 from custom_components.pixoo_claude.pixelkit.model import (
     MessagePage,
     OverheadPage,
@@ -403,8 +403,8 @@ async def test_a_second_value_on_a_page_comes_at_once(hass, home, show, others):
         (2, 8, 10, 0.02),
         (2, 8, 0, 0.02),
         (30, 30, 10, 0.08),
-        (30, 30, 1, 0.08),
-        (61, 1, 10, 0.55),
+        (30, 30, 1, 0.52),
+        (55, 5, 10, 0.12),
     ],
 )
 async def test_a_flapping_sensor_does_not_own_the_panel(
@@ -420,6 +420,52 @@ async def test_a_flapping_sensor_does_not_own_the_panel(
         hass.states.async_set("sensor.a", "10")
         await home.wait(off)
     assert sum(show.seconds("A!", start)) <= most * (home.clock.now() - start)
+
+
+@pytest.mark.parametrize("after", [1, 3, 8, 30, 58, 62, 300])
+async def test_loading_again_neither_loses_nor_repeats_an_alarm(
+    hass, home, show, after
+):
+    await set_up(hass, home, simple("A", critical=50), simple("B"))
+    start = home.clock.now()
+    hass.states.async_set("sensor.a", "80")
+    await home.wait(after)
+    loading = hass.async_create_task(
+        hass.config_entries.async_reload(home.entry.entry_id)
+    )
+    while not loading.done():
+        await home.clock.advance(1)
+    await home.wait(start + 900 - home.clock.now())
+    alerts = [at - start for at, _, name in show.visits(start) if name == "A!"]
+    assert sum(show.seconds("A!", start)) == pytest.approx(120, abs=6)
+    assert alerts[0] == 0
+    assert alerts[-1] == pytest.approx(600, abs=6)
+    assert len(alerts) == 2, "one takeover, and its repeat"
+
+
+@pytest.mark.parametrize(("every", "gone"), [(60, 12), (120, 15), (300, 30)])
+async def test_bad_wifi_brings_no_more_alarms(hass, home, show, every, gone):
+    await set_up(hass, home, simple("A", critical=50), simple("B"))
+    start = home.clock.now()
+    hass.states.async_set("sensor.a", "80")
+    while home.clock.now() < start + 3600:
+        await home.wait(every - gone)
+        home.panel.offline = True
+        await home.wait(gone)
+        home.panel.offline = False
+    assert sum(show.seconds("A!", start)) <= 6 * 60 + 30
+
+
+async def test_the_messages_of_one_title_get_worse(hass, home, show):
+    """The short one took the place of the long one, and must not hold it."""
+    await set_up(hass, home, simple("A"))
+    await act(hass, "show_message", title="Door", duration=600)
+    await home.wait(30)
+    await act(hass, "show_message", title="Door", duration=15)
+    await home.wait(1)
+    await act(hass, "show_message", title="Door", text="!", severity="critical")
+    await home.wait(1)
+    assert home.page.text == "!"
 
 
 @pytest.mark.parametrize("severity", ["info", "critical"])
@@ -1038,8 +1084,8 @@ async def test_one_fault_stops_nothing_else(
 
 # Everything at once
 
+ALARM = 3
 LEVELS = {
-    "critical": Level.CRITICAL,
     "message": Level.EVENT,
     "amber": Level.EVENT,
     "usage": Level.EVENT,
@@ -1048,7 +1094,7 @@ LEVELS = {
     "overhead": Level.AIRCRAFT,
     "show_page": Level.ASKED,
 }
-"""Everything else is the rotation. A critical message is found by its title."""
+"""Alarms cover all of them. Everything else is the rotation."""
 
 
 @dataclass
@@ -1059,9 +1105,8 @@ class Visit:
     name: str
     reason: str
     event: str
-    level: tuple[int, bool]
-    """The second part says that it is a new alarm."""
-    waiting: tuple[int, bool]
+    level: int
+    waiting: int
     repeat: bool
     seconds: float = 0.0
 
@@ -1093,13 +1138,13 @@ async def half_an_hour(hass, home, chance, seconds, repeat):
     def shown(slot, now):
         name = slot.page.title if slot.reason == "message" else slot.name
         level = LEVELS.get(slot.reason, -1)
-        if "leak" in name:
-            level = Level.CRITICAL
-        ready = director._line._ready(now)
-        repeat = any(item.repeat for item in ready if item.event == slot.event)
-        rank = level, level == Level.CRITICAL and not repeat
-        waiting = max((_rank(item) for item in ready), default=(-1, False))
-        visits.append(Visit(now, name, slot.reason, slot.event, rank, waiting, repeat))
+        if slot.event.startswith("alarm"):
+            level = ALARM
+        alarm = director._alarms.front
+        ready = [item.level for item in director._line._ready(now)]
+        waiting = ALARM if alarm else max(ready, default=-1)
+        repeat = level == ALARM and not alarm.new
+        visits.append(Visit(now, name, slot.reason, slot.event, level, waiting, repeat))
         original(slot, now)
 
     director.shown = shown
@@ -1181,27 +1226,34 @@ async def test_whatever_happens_the_rules_hold(hass, home, seed):
     repeats = sum(visit.seconds for visit in visits if visit.repeat)
     assert repeats <= length / 2 + max(seconds, 45), "all repeats together"
 
-    # A new alarm waits only for alarms that are new too. After a takeover a value
-    # that was good has to last for a minute, so only the others are looked at.
+    # A new alarm waits only for alarms that are new too. A value that had a takeover
+    # before is new after a minute.
     for name, start, end in alarms:
         own = [v.at for v in visits if v.name == name and v.reason == "critical"]
-        if any(start - 600 < at < start for at in own):
-            continue
+        due = start + 60 if any(at < start for at in own) else start
         shown_at = min([end, *(at for at in own if at >= start)])
         late = sum(
-            min(shown_at, visit.at + visit.seconds) - max(start, visit.at)
+            max(0, min(shown_at, visit.at + visit.seconds) - max(due, visit.at))
             for visit in visits
-            if visit.level != (Level.CRITICAL, True)
-            and visit.at < shown_at
-            and visit.at + visit.seconds > start
+            if visit.level != ALARM or visit.repeat
         )
         assert late <= 5, f"{name} turned red at {start}"
+
+    # There is something else before each repeat, and one takeover a minute at most.
+    for before, visit in pairwise(visits):
+        if visit.repeat and visit.event != before.event:
+            assert before.level != ALARM, visit
+    for name in "ABC":
+        own = {v.event: v.at for v in reversed(visits) if v.name == name
+               and v.reason == "critical"}  # fmt: skip
+        times = sorted(own.values())
+        assert all(b - a >= min(60, seconds) - 1 for a, b in pairwise(times)), name
 
     for title, (sent, duration) in messages.items():
         if title not in shown:
             # Only when more important or earlier things took all of ten minutes.
             wait = [v for v in visits if sent < v.at < sent + LONGEST_WAIT]
-            assert all(visit.level[0] >= Level.EVENT for visit in wait), title
+            assert all(visit.level >= Level.EVENT for visit in wait), title
             continue
         first = next(visit.at for visit in visits if visit.name == title)
         assert first >= sent, "in order of arrival, and only once"
@@ -1221,7 +1273,8 @@ async def test_whatever_happens_the_rules_hold(hass, home, seed):
         # A job page has nothing to show any more some time after the end.
         gone = visit.reason == "radar" or (visit.name, visit.event) == ("Printer", "")
         if short and not pressed and not gone:
-            assert after.level > visit.level or visit.reason == "show_page", visit
+            covered = after.level > visit.level or (visit.repeat and not after.repeat)
+            assert covered or visit.reason == "show_page", visit
 
     # The round never changes its order: B and D are always there and take turns.
     always = [v for v in visits if v.reason == "turn" and v.name in "BD"]
@@ -1231,6 +1284,6 @@ async def test_whatever_happens_the_rules_hold(hass, home, seed):
         waited = 0.0
         for visit in visits:
             waited = 0.0 if visit.name == name else waited
-            if visit.level[0] == -1 and visit.name != name:
+            if visit.level == -1 and visit.name != name:
                 waited += visit.seconds
             assert waited < 180, f"{name} got no turn, at {visit.at}"

@@ -248,6 +248,21 @@ async def test_a_change_of_options_does_not_repeat_it(hass, home, sky):
     assert len(sky.visits()) == 1
 
 
+async def test_it_comes_when_there_is_nothing_else_to_show(home, sky):
+    """The panel shows its own channel before and after it."""
+    await sky.go("Tokyo", f"{FULL}T17:40")
+    await home.state("sensor.a", "unavailable")
+    await sky.until(f"{FULL}T17:58")
+    assert home.panel.channel == 1
+    uploads = len(home.panel.uploads)
+    await sky.until(f"{FULL}T18:10")
+    assert len(home.panel.uploads) > uploads
+    assert len(sky.visits()) == 1
+    commands = [payload["Command"] for _, payload in home.panel.requests]
+    drawn = max(i for i, name in enumerate(commands) if name == "Draw/SendHttpGif")
+    assert "Channel/SetIndex" in commands[drawn:], "given back"
+
+
 async def test_a_condition_hides_it(hass, home, sky):
     condition = {
         "condition": "state", "entity_id": "input_boolean.guests", "state": "on",

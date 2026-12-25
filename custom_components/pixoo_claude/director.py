@@ -827,7 +827,10 @@ class Director:
             )
             ends = self._rotation.turn_ends(turns)
         if slot is None:
-            self._on_panel = None
+            # The panel is there, also when there is nothing to draw.
+            self._on_panel = self._dark_since = None
+            self._lit.start(now)
+            self._alarms.shown("", now)
         return Scene(slot, self._next_change(now, ends, slot))
 
     def _often(self, page: PageSource, now: float) -> Often:

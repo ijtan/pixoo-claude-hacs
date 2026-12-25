@@ -457,6 +457,24 @@ async def test_bad_wifi_brings_no_more_alarms(hass, home, show, every, gone):
     assert sum(show.seconds("A!", start)) <= 6 * 60 + 30
 
 
+async def test_a_panel_with_nothing_to_show_is_not_away(hass, home, show):
+    await set_up(hass, home, simple("A", critical=50, how_often="events"))
+    hass.states.async_set("sensor.a", "80")
+    await home.wait(70)
+    hass.states.async_set("sensor.a", "10")
+    worker = home.entry.runtime_data.controller
+    await worker.async_set_screen(False)
+    await home.wait(30)
+    await worker.async_set_screen(True)
+    await home.wait(200)
+    count = len(home.panel.uploads)
+    hass.states.async_set("sensor.a", "80")
+    await home.wait(50)
+    assert len(home.panel.uploads) == count, "it has to be red for a minute"
+    await home.wait(20)
+    assert len(home.panel.uploads) > count
+
+
 async def test_a_short_critical_message_is_shown_once(hass, home, show):
     await set_up(hass, home, simple("A"))
     await act(hass, "show_message", title="Leak", duration=2, severity="critical")

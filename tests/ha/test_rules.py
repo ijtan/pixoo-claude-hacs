@@ -405,6 +405,7 @@ async def test_a_second_value_on_a_page_comes_at_once(hass, home, show, others):
         (30, 30, 10, 0.08),
         (30, 30, 1, 0.52),
         (55, 5, 10, 0.12),
+        (61, 1, 10, 0.55),
     ],
 )
 async def test_a_flapping_sensor_does_not_own_the_panel(
@@ -454,6 +455,13 @@ async def test_bad_wifi_brings_no_more_alarms(hass, home, show, every, gone):
         await home.wait(gone)
         home.panel.offline = False
     assert sum(show.seconds("A!", start)) <= 6 * 60 + 30
+
+
+async def test_a_short_critical_message_is_shown_once(hass, home, show):
+    await set_up(hass, home, simple("A"))
+    await act(hass, "show_message", title="Leak", duration=2, severity="critical")
+    await home.wait(120)
+    assert show.seconds("Leak") == [2]
 
 
 async def test_the_messages_of_one_title_get_worse(hass, home, show):
@@ -1226,14 +1234,14 @@ async def test_whatever_happens_the_rules_hold(hass, home, seed):
     repeats = sum(visit.seconds for visit in visits if visit.repeat)
     assert repeats <= length / 2 + max(seconds, 45), "all repeats together"
 
-    # A new alarm waits only for alarms that are new too. A value that had a takeover
-    # before is new after a minute.
+    # A new alarm waits only for alarms that are new too.
     for name, start, end in alarms:
         own = [v.at for v in visits if v.name == name and v.reason == "critical"]
-        due = start + 60 if any(at < start for at in own) else start
+        if any(at < start for at in own):
+            continue  # it returns, or repeats
         shown_at = min([end, *(at for at in own if at >= start)])
         late = sum(
-            max(0, min(shown_at, visit.at + visit.seconds) - max(due, visit.at))
+            max(0, min(shown_at, visit.at + visit.seconds) - max(start, visit.at))
             for visit in visits
             if visit.level != ALARM or visit.repeat
         )

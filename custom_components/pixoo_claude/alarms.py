@@ -1,7 +1,8 @@
 """Which alarm is in front, and when it repeats. No Home Assistant, no clock.
 
 A new alarm never waits. It repeats while the value stays red. A value that flaps
-does not start again until it was red for a minute.
+does not start again until it was red for a minute, and then it takes turns with the
+rest of the panel.
 """
 
 from __future__ import annotations
@@ -12,7 +13,11 @@ from dataclasses import dataclass, field
 from .pixelkit.model import MessagePage
 
 LASTED = 60.0
-"""A value that was good since its takeover has to be red this long to be new."""
+"""A value that was good since its takeover has to be red this long to return."""
+GIVES_WAY = 60.0
+"""Seconds after which a critical message lets a new alarm go first."""
+ONCE_MORE = 10.0
+"""New text with less than this left is shown once more, for this long."""
 COUNTS = 5.0
 """Seconds on the panel after which something counts as shown. It also stays that
 long when all is good again, and Next page does nothing before."""
@@ -48,17 +53,20 @@ class Value:
 
     def new_at(self) -> float | None:
         """Return from when on it is due as a new alarm."""
-        if self.red_since is None or self.closed or not self.known:
-            return None
-        if self.shown_at is None:
-            return self.red_since
-        return self.red_since + LASTED if self.red_since > self.shown_at else None
+        return self.red_since if self._can_be_due and self.shown_at is None else None
 
-    def repeat_at(self, repeat: float) -> float | None:
-        """Return from when on it is due once more."""
-        if not self.is_red or not self.known or self.shown_at is None or not repeat:
+    def again_at(self, repeat: float) -> float | None:
+        """Return from when on it is due once more: as a return, or as a repeat."""
+        if not self._can_be_due or self.red_since is None or self.shown_at is None:
             return None
-        return self.shown_at + repeat
+        times = [self.shown_at + repeat] if repeat else []
+        if self.red_since > self.shown_at:
+            times.append(self.red_since + LASTED)
+        return min(times, default=None)
+
+    @property
+    def _can_be_due(self) -> bool:
+        return self.is_red and self.known
 
 
 @dataclass(slots=True, eq=False)
@@ -70,6 +78,10 @@ class Message:
     seconds: float
     arrived: float
     repeat: bool
+    most: float = float("inf")
+    """It never takes longer than this."""
+    had: float = 0.0
+    """Seconds that it was on the panel before it gave way."""
 
 
 @dataclass(slots=True, eq=False)
@@ -79,6 +91,7 @@ class Takeover:
     what: str | Message
     """The key of the page, or the message."""
     new: bool
+    """It was never shown before, so it waits for nothing but others like it."""
     event: str = ""
     start: float | None = None
     """When it came on the panel."""
@@ -141,65 +154,88 @@ class Alarms:
     def message(self, content: MessagePage, seconds: float, now: float) -> None:
         """Add a critical message. The same title is the same message."""
         title = content.title.strip().casefold()
-        front = self.front
-        known = [front.what] if front is not None and front.start is not None else []
-        for item in [*known, *self._waiting]:
-            if isinstance(item, Message) and item.title == title:
-                item.content = content
-                item.seconds = max(item.seconds, seconds)
-                if front is not None and front.what is item and front.start is not None:
-                    front.end = max(front.end, front.start + seconds)
+        front, late = self.front, False
+        if (
+            front is not None
+            and front.start is not None
+            and isinstance(front.what, Message)
+            and front.what.title == title
+        ):
+            is_news, front.what.content = front.what.content != content, content
+            front.end = max(front.end, front.start + min(seconds, front.what.most))
+            if not is_news or front.end - now >= ONCE_MORE:
                 return
-        repeat = now < self._had.get(title, now)
-        self._waiting.append(Message(title, content, seconds, now, repeat))
+            late = True
+        for item in self._waiting:
+            if item.title == title:
+                item.content = content
+                left = max(item.seconds, seconds - item.had)
+                item.seconds = min(item.most, left)
+                return
+        repeat = late or now < self._had.get(title, now)
+        message = Message(title, content, seconds, now, repeat)
+        if late:
+            message.most = ONCE_MORE
+            message.seconds = min(seconds, ONCE_MORE)
+        self._waiting.append(message)
         del self._waiting[:-MOST_WAITING]
 
     # What is due
 
-    def _new_values(self, page: str, now: float) -> dict[str, float]:
-        """Return the values of a page that are due as new alarms, and since when."""
+    def _new_values(self, page: str) -> list[str]:
+        """Return the values of a page that are due as new alarms."""
         # What came in front a moment ago does not count yet, but is not due again.
         front = self.front.values if self.front and not self.front.counts else {}
-        times = {
-            key: self.values[key].new_at()
-            for key in self._pages.get(page, ())
-            if key not in front
-        }
-        return {key: at for key, at in times.items() if at is not None and at <= now}
-
-    def _due(self, now: float) -> Takeover | None:
-        """Return what should start now: the new alarm due first, or else a repeat."""
-        found: list[tuple[float, Takeover]] = [
-            (min(values.values()), Takeover(page, True))
-            for page in self._pages
-            if (values := self._new_values(page, now))
+        return [
+            key
+            for key in self._pages[page]
+            if key not in front and self.values[key].new_at() is not None
         ]
-        found += [(m.arrived, Takeover(m, True)) for m in self._waiting if not m.repeat]
-        if not found and now >= self._rest_until:
-            for page, keys in self._pages.items():
-                times = [self.values[key].repeat_at(self._repeat) for key in keys]
-                found += [
-                    (at, Takeover(page, False))
-                    for at in times
-                    if at is not None and at <= now
-                ]
-            found += [
-                (m.arrived, Takeover(m, False)) for m in self._waiting if m.repeat
-            ]
+
+    def _next_new(self) -> Takeover | None:
+        """Return the alarm that was never shown and is due first."""
+        found = [
+            (self.values[key].red_since or 0.0, Takeover(page, True))
+            for page in self._pages
+            for key in self._new_values(page)
+        ]
+        found += [
+            (m.arrived, Takeover(m, True))
+            for m in self._waiting
+            if not m.repeat and not m.had
+        ]
         # Of equals the first one is returned: the pages in their order.
-        return min(found, key=lambda one: one[0], default=(now, None))[1]
+        return min(found, key=lambda one: one[0], default=(0.0, None))[1]
+
+    def _next_old(self, now: float) -> Takeover | None:
+        """Return what goes on, returns or repeats now."""
+        if gave_way := next((m for m in self._waiting if m.had), None):
+            return Takeover(gave_way, True, counts=True)
+        if now < self._rest_until:
+            return None
+        found = [
+            (at, Takeover(page, False))
+            for page, keys in self._pages.items()
+            for key in keys
+            if (at := self.values[key].again_at(self._repeat)) is not None and at <= now
+        ]
+        found += [(m.arrived, Takeover(m, False)) for m in self._waiting if m.repeat]
+        return min(found, key=lambda one: one[0], default=(0.0, None))[1]
 
     def first(self, now: float) -> Takeover | None:
         """Return the alarm that should be in front."""
         self._look_back(now)
         if self.front is not None and self.front.start is not None:
             self._go_on(now)
-            if (front := self.front) is not None:
-                due = None if front.new else self._due(now)
-                if due is None or not due.new:
-                    return front
-                self._end(now, counts=True)  # a new alarm covers a repeat
-        due, old = self._due(now), self.front
+        new = self._next_new()
+        if (front := self.front) is not None and front.start is not None:
+            if new is None or not self._gives_way(front, now):
+                return front
+            if front.new:
+                self._pause(now)
+            else:
+                self._end(now, counts=True)
+        due, old = new or self._next_old(now), self.front
         if due and old and (due.what, due.new) == (old.what, old.new):
             return old  # it waits to be drawn
         self.front = due
@@ -220,12 +256,31 @@ class Alarms:
             self.values[key].is_red for key in self._pages[front.what]
         )
         if now >= front.end - 1e-6 or (is_good and front.counts):
-            self._end(now)
-        elif isinstance(front.what, str) and (new := self._new_values(front.what, now)):
+            self._end(now, counts=True)  # a message may be shorter
+        elif isinstance(front.what, str) and (new := self._new_values(front.what)):
             front.values |= dict.fromkeys(new, now)
             front.new, front.end = True, now + self._seconds
             if front.counts:
                 self._count(front)
+
+    def _gives_way(self, front: Takeover, now: float) -> bool:
+        """Return whether a new alarm goes before this one."""
+        if not front.new:
+            return True
+        return (
+            isinstance(front.what, Message)
+            and front.what.had + front.spent(now) >= GIVES_WAY - 1e-6
+            and front.end - now >= COUNTS  # or it is over in a moment
+        )
+
+    def _pause(self, now: float) -> None:
+        """Let a message wait for the rest of its time."""
+        front, self.front = self.front, None
+        assert front is not None
+        assert isinstance(front.what, Message)
+        front.what.had += front.spent(now)
+        front.what.seconds = front.end - now
+        self._waiting.append(front.what)
 
     def _count(self, front: Takeover) -> None:
         """From now on it was shown, whatever happens."""
@@ -244,6 +299,7 @@ class Alarms:
             end = min(now, front.end)
             self._rest_until = end + (end - front.start)
             if isinstance(front.what, Message):
+                self._rest_until += front.what.had
                 self._had[front.what.title] = end + SAME_AGAIN
         elif isinstance(front.what, Message):
             self._waiting.insert(0, front.what)
@@ -287,7 +343,7 @@ class Alarms:
             self._hidden_since = now
         if self.front is not None and self.front.start is not None:
             self.front.turn_off(now)
-            if self.front.spent(now) < COUNTS - 1e-6:
+            if not self.front.counts and self.front.spent(now) < COUNTS - 1e-6:
                 self._end(now)
 
     def _look_back(self, now: float) -> None:
@@ -305,6 +361,7 @@ class Alarms:
         times: list[float | None] = [self._rest_until]
         if (front := self.front) is not None and front.start is not None:
             times += [front.end, now + COUNTS - front.spent(now)]
-        for value in self.values.values():
-            times += [value.new_at(), value.repeat_at(self._repeat)]
+            if isinstance(front.what, Message):
+                times.append(now + GIVES_WAY - front.what.had - front.spent(now))
+        times += [value.again_at(self._repeat) for value in self.values.values()]
         return min((at for at in times if at is not None and at > now), default=None)

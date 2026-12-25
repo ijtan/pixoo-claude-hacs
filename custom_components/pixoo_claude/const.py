@@ -112,9 +112,15 @@ CONF_ALTITUDE_UNIT: Final = "altitude_unit"
 CONF_AHEAD_HOURS: Final = "ahead_hours"
 CONF_LEAST_MM: Final = "least_mm"
 
+CONF_NEAR_KM: Final = "near_km"
+CONF_LIGHTNING: Final = "lightning"
+
 CONF_TEMPERATURE_ENTITY: Final = "temperature_entity"
 CONF_TIME_FORMAT: Final = "time_format"
 CONF_DATE_FORMAT: Final = "date_format"
+
+CONF_EVENINGS: Final = "evenings"
+CONF_ECLIPSES: Final = "eclipses"
 
 CONF_ALBUM: Final = "album"
 CONF_ALBUM_PARENT: Final = "album_parent"
@@ -126,15 +132,20 @@ KIND_USAGE: Final = "usage"
 KIND_JOB: Final = "job"
 KIND_FLIGHTS: Final = "flights"
 KIND_RAIN: Final = "rain"
+KIND_RAIN_MAP: Final = "rain_map"
 KIND_PHOTOS: Final = "photos"
 KIND_CLOCK: Final = "clock"
 KIND_WEATHER: Final = "weather"
+KIND_MOON: Final = "moon"
 
 TIME_24: Final = "24"
 TIME_12: Final = "12"
 DATE_WEEKDAY: Final = "weekday"
 DATE_DAY_MONTH: Final = "day_month"
 DATE_MONTH_DAY: Final = "month_day"
+
+EVENINGS_FULL: Final = "full"
+EVENINGS_EVERY: Final = "every"
 
 PHOTOS_IN_TURN: Final = "in_turn"
 PHOTOS_WHEN_IDLE: Final = "when_idle"
@@ -147,6 +158,11 @@ ALTITUDE_AUTO: Final = "auto"
 ALTITUDE_UNITS: Final = ("ft", "m")
 DEFAULT_AHEAD_HOURS: Final = 3
 DEFAULT_LEAST_MM: Final = 0.3
+DEFAULT_NEAR_KM: Final = 30.0
+LEAST_NEAR_KM: Final = 15.0
+MOST_NEAR_KM: Final = 100.0
+DEFAULT_MOON_SECONDS: Final = 30
+"""It comes once an evening, so there must be time to see it."""
 
 # Usage pages
 MILESTONES: Final = (50, 75, 90, 95, 100)

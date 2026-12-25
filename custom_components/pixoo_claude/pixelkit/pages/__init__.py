@@ -7,10 +7,12 @@ from ..model import (
     ClockPage,
     JobPage,
     MessagePage,
+    MoonPage,
     OverheadPage,
     Page,
     PhotoPage,
     RadarPage,
+    RainMapPage,
     RainPage,
     SensorPage,
     Style,
@@ -22,10 +24,12 @@ from . import (
     clock,
     job,
     message,
+    moon,
     overhead,
     photo,
     radar,
     rain,
+    rainmap,
     sensors,
     usage,
     weather,
@@ -57,10 +61,14 @@ def compose(page: Page, style: Style, phase: int | None = None) -> Canvas:
             return canvas
         case RainPage():
             rain.draw(canvas, page, style, theme, phase)
+        case RainMapPage():
+            rainmap.draw(canvas, page, style, theme, phase)
         case ClockPage():
             clock.draw(canvas, page, theme)
         case WeatherPage():
             weather.draw(canvas, page, theme)
+        case MoonPage():
+            moon.draw(canvas, page, theme)
         case PhotoPage():
             # Edge to edge. A line along the bottom would look like a fault in it.
             photo.draw(canvas, page)
@@ -86,5 +94,7 @@ def count_frames(page: Page) -> int:
             return overhead.frames(page)
         case RainPage():
             return rain.frames(page)
-        case ClockPage() | WeatherPage() | PhotoPage():
+        case RainMapPage():
+            return rainmap.frames(page)
+        case ClockPage() | WeatherPage() | PhotoPage() | MoonPage():
             return 0

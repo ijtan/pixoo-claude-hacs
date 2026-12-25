@@ -119,11 +119,14 @@ class JobBook:
     """What was in the file at the start, until a page takes it."""
     write: Callable[[dict[str, Any]], None] | None = None
     jobs: dict[str, JobProgress] = field(default_factory=dict)
+    moons: dict[str, list[str]] = field(default_factory=dict)
+    """What was in front of each moon page. It is in the same file."""
 
     def keep(self, now: float, lit: float) -> None:
         """Write down where all jobs are."""
         if self.write is not None:
-            self.write({key: job.as_dict(now, lit) for key, job in self.jobs.items()})
+            jobs = {key: job.as_dict(now, lit) for key, job in self.jobs.items()}
+            self.write({**jobs, **self.moons})
 
 
 class JobSource:

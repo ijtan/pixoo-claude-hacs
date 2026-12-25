@@ -15,8 +15,10 @@ from .const import (
     KIND_CLOCK,
     KIND_FLIGHTS,
     KIND_JOB,
+    KIND_MOON,
     KIND_PHOTOS,
     KIND_RAIN,
+    KIND_RAIN_MAP,
     KIND_SENSORS,
     KIND_USAGE,
     KIND_WEATHER,
@@ -47,10 +49,13 @@ _CHOICES: dict[str, tuple[Often, ...]] = {
     KIND_JOB: _WITH_EVENTS,
     KIND_FLIGHTS: _WITH_EVENTS[1:],
     KIND_RAIN: _WITH_EVENTS[1:],
+    KIND_RAIN_MAP: _WITH_EVENTS[1:],
+    KIND_MOON: _WITH_EVENTS[1:],
     KIND_PHOTOS: (Often.MAIN, Often.ROUND, Often.MINUTES, Often.IDLE),
 }
 _DEFAULTS = {
     KIND_FLIGHTS: Often.EVENTS,
+    KIND_MOON: Often.EVENTS,
     KIND_CLOCK: Often.MINUTES,
     KIND_WEATHER: Often.MINUTES,
 }

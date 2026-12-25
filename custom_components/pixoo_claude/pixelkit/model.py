@@ -244,6 +244,62 @@ class RainPage:
     """How long it surely stays dry."""
 
 
+class Ground(IntEnum):
+    """What is below a lamp of the map."""
+
+    WATER = 0
+    LAND = 1
+    TOWN = 2
+    RIVER = 3
+
+
+class Echo(IntEnum):
+    """What the radar sees above a lamp of the map."""
+
+    NONE = 0
+    LIGHT = 1
+    RAIN = 2
+    HEAVY = 3
+    SNOW = 4
+    HEAVY_SNOW = 5
+
+
+@dataclass(frozen=True, slots=True)
+class Strike:
+    """Lightning at one lamp of the map."""
+
+    x: int
+    y: int
+    age: int = 0
+    """0 in the first minutes, then 1, and 2 before it goes."""
+
+
+@dataclass(frozen=True, slots=True)
+class RainMapPage:
+    """Rain around home, as the radar sees it."""
+
+    title: str
+    """Not drawn. The map needs the room."""
+    ground: bytes
+    """A ``Ground`` for each lamp, row by row from the north-west."""
+    echoes: bytes = b""
+    """An ``Echo`` for each lamp. Empty when nobody knows."""
+    before: tuple[bytes, ...] = ()
+    """The same some time ago, oldest first. They are played before the still."""
+    distance: float | None = None
+    """To the nearest rain. 0 when it rains here, and None when none is near."""
+    snow: bool = False
+    """Whether that is snow."""
+    strikes: tuple[Strike, ...] = ()
+    strike_distance: float | None = None
+    """To the nearest strike, when that is what the caption should say."""
+    star: Strike | None = None
+    """The strike that the caption is about, or the newest one."""
+    reach: float = 30
+    """Distance from home to the ring."""
+    unit: str = "km"
+
+
 @dataclass(frozen=True, slots=True)
 class ClockPage:
     """The time, large."""
@@ -320,6 +376,37 @@ class PhotoPage:
     """64x64 pixels as RGB, from ``photo.shrink``."""
 
 
+@dataclass(frozen=True, slots=True)
+class Shade:
+    """What covers a part of the sun or the moon. Lengths are in the radius of that."""
+
+    right: float
+    up: float
+    """Where the middle of what covers it is."""
+    size: float
+    covered: float
+    """How much of the disc is covered, 0 to 1."""
+    sun: bool = False
+    """The moon is before the sun, not the shadow of the earth on the moon."""
+
+
+@dataclass(frozen=True, slots=True)
+class MoonPage:
+    """The moon as it stands in the sky at home, or an eclipse."""
+
+    title: str
+    """Not drawn. The picture says what it is about."""
+    lit: float = 1.0
+    """How much of the disc is lit, 0 to 1."""
+    sunward: float = 270
+    """Where the lit side is, in degrees clockwise from the top."""
+    north: float = 0
+    """Where the north of the moon is. South of the equator that is below."""
+    rises: str = ""
+    """Clock time already formatted, while the moon is down."""
+    shade: Shade | None = None
+
+
 type Page = (
     UsagePage
     | SensorPage
@@ -328,9 +415,11 @@ type Page = (
     | RadarPage
     | OverheadPage
     | RainPage
+    | RainMapPage
     | ClockPage
     | WeatherPage
     | PhotoPage
+    | MoonPage
 )
 
 

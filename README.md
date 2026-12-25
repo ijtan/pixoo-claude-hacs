@@ -26,7 +26,7 @@
 - **Claude and Codex**: how much of each limit is used, and when it resets.
 - **Any sensor**: as a bar, big number, trend line, gauge, status or countdown.
 - **Alerts**: a critical value turns red and takes over the panel, again and again until it is good.
-- **Your order**: a main page, pages every few minutes, and pages that only come when something happens.
+- **You choose what is shown when**: a main page, pages every few minutes, and pages that only come when something happens. See [What is shown when](docs/guide.md#what-is-shown-when).
 - **Jobs**: the time left of a print, a wash or a dishwasher run.
 - **Flights**: a radar of the aircraft around you, and the one that flies over.
 - **Rain**: when it starts or stops, shown only when rain or snow is near.

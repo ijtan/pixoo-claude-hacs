@@ -230,6 +230,7 @@
           "sections": {
             "when": {
               "name": "When and how long",
+              "description": "With conditions under Only show if, the page is hidden unless all of them are met. A critical value is shown anyway.",
               "data": {
                 "how_often": "How often",
                 "every_minutes": "Minutes",
@@ -316,6 +317,7 @@
             },
             "when": {
               "name": "When and how long",
+              "description": "With conditions under Only show if, the page is hidden unless all of them are met.",
               "data": {
                 "how_often": "How often",
                 "every_minutes": "Minutes",
@@ -366,6 +368,7 @@
             },
             "when": {
               "name": "When and how long",
+              "description": "With conditions under Only show if, the page is hidden unless all of them are met. A critical value is shown anyway.",
               "data": {
                 "how_often": "How often",
                 "every_minutes": "Minutes",
@@ -401,6 +404,7 @@
           "sections": {
             "when": {
               "name": "When and how long",
+              "description": "With conditions under Only show if, the page is hidden unless all of them are met. This counts for the radar and for aircraft overhead.",
               "data": {
                 "how_often": "How often",
                 "every_minutes": "Minutes",
@@ -434,6 +438,7 @@
           "sections": {
             "when": {
               "name": "When and how long",
+              "description": "With conditions under Only show if, the page is hidden unless all of them are met.",
               "data": {
                 "how_often": "How often",
                 "every_minutes": "Minutes",
@@ -463,6 +468,7 @@
           "sections": {
             "when": {
               "name": "When and how long",
+              "description": "With conditions under Only show if, the page is hidden unless all of them are met.",
               "data": {
                 "how_often": "How often",
                 "every_minutes": "Minutes",
@@ -496,6 +502,7 @@
           "sections": {
             "when": {
               "name": "When and how long",
+              "description": "With conditions under Only show if, the page is hidden unless all of them are met.",
               "data": {
                 "how_often": "How often",
                 "every_minutes": "Minutes",
@@ -527,6 +534,7 @@
           "sections": {
             "when": {
               "name": "When and how long",
+              "description": "With conditions under Only show if, the page is hidden unless all of them are met.",
               "data": {
                 "how_often": "How often",
                 "every_minutes": "Minutes",

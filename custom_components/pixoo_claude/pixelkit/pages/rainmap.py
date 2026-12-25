@@ -102,24 +102,12 @@ def _map(canvas: Canvas, ground: bytes, echoes: bytes, theme: Theme) -> None:
 
 
 def _lightning(canvas: Canvas, page: RainMapPage, theme: Theme) -> None:
-    """Draw the strikes, the older the darker. The star is the one that counts."""
-    ages = (theme.sun, dim(theme.sun, 0.7), dim(theme.sun, 0.45))
+    """Draw the strikes, from white to amber as they get old, and a star on one."""
+    ages = (_WHITE, _mixed(theme.sun, _WHITE), dim(theme.sun, 0.6))
     for strike in sorted(page.strikes, key=lambda item: -item.age):
-        if not (0 <= strike.x < SIZE and 0 <= strike.y < ROWS):
-            continue
-        colour = ages[max(0, min(2, strike.age))]
-        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-            if (
-                strike.y + dy < ROWS
-                and canvas.get(
-                    min(SIZE - 1, max(0, strike.x + dx)), max(0, strike.y + dy)
-                )
-                not in ages
-            ):
-                canvas.put(strike.x + dx, strike.y + dy, BLACK)
-        canvas.put(strike.x, strike.y, colour)
-    star = page.star
-    if star is None or not (0 <= star.x < SIZE and 0 <= star.y < ROWS):
+        if strike.y < ROWS:
+            canvas.put(strike.x, strike.y, ages[max(0, min(2, strike.age))])
+    if (star := page.star) is None:
         return
     for step in range(-3, 4):
         for x, y in ((star.x + step, star.y), (star.x, star.y + step)):
@@ -133,15 +121,11 @@ def _scale(canvas: Canvas, page: RainMapPage, theme: Theme) -> None:
     reach = finite(page.reach)
     if reach is None or not 0 < reach < 999.5:
         return
-    lines = (_number(reach), unit_text(page.unit).upper())
+    lines = (f"{reach:.0f}", unit_text(page.unit).upper())
     wide = max(SMALL.width(line) for line in lines)
     canvas.fill(Box(0, 0, SAFE.x + wide + 1, SAFE.y + 12), BLACK)
     for index, line in enumerate(lines):
         canvas.text(SAFE.x, SAFE.y + 6 * index, line, SMALL, theme.muted)
-
-
-def _number(value: float) -> str:
-    return f"{value:.0f}"
 
 
 def _caption(canvas: Canvas, page: RainMapPage, theme: Theme) -> None:
@@ -150,7 +134,7 @@ def _caption(canvas: Canvas, page: RainMapPage, theme: Theme) -> None:
     strike, rain = finite(page.strike_distance), finite(page.distance)
 
     def far(distance: float) -> str:
-        return f"{_number(min(999, max(1, distance)))} {unit}"
+        return f"{min(999, max(1, distance)):.0f} {unit}"
 
     if strike is not None:
         canvas.bitmap(SAFE.x, _CAPTION_Y - 1, ICONS["bolt"], theme.sun)

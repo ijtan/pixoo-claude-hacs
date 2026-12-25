@@ -197,9 +197,9 @@ class RainMapSource:
             strike_distance=max(1.0, round(shown(nearest.far)))
             if told and nearest is not None
             else None,
-            star=self._dot(nearest, now) if nearest in fresh and nearest else None,
+            star=self._dot(nearest, now) if fresh and nearest is not None else None,
             reach=round(shown(self._reach)),
-            unit=unit,
+            unit=str(unit),
         )
 
     def _dot(self, bolt: Bolt, now: float) -> Strike:

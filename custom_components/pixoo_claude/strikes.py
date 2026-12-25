@@ -134,7 +134,7 @@ class StrikeSource:
         old, new = event.data["old_state"], event.data["new_state"]
         if usable(new) is None or new is None:
             return
-        if old is None or old.state == STATE_UNAVAILABLE:
+        if old is not None and old.state == STATE_UNAVAILABLE:
             # The connection is back, and the last strike is told once more.
             self._last[new.entity_id] = self._what(new)
             return

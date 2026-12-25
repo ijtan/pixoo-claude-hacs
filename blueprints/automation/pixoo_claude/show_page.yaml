@@ -1,0 +1,52 @@
+blueprint:
+  name: "Pixoo Claude: show a page when something happens"
+  description: >-
+    Shows one page of your Pixoo 64 for a while, for example the front door page
+    when somebody rings. After that the other pages go on. Alerts and messages
+    still come in front of it.
+  domain: automation
+  author: ijtan
+  source_url: https://github.com/ijtan/pixoo-claude-hacs/blob/main/blueprints/automation/pixoo_claude/show_page.yaml
+  homeassistant:
+    min_version: 2026.12.0
+  input:
+    trigger:
+      name: When
+      description: What has to happen.
+      selector:
+        trigger:
+    condition:
+      name: Only if
+      description: Optional. All of these have to be met.
+      default: []
+      selector:
+        condition:
+    page:
+      name: Page
+      description: >-
+        The title of the page. Claude, Codex and Sensors 1 are the names of the
+        automatic pages. A page that is hidden is shown too.
+      selector:
+        text:
+    duration:
+      name: Duration
+      description: How long the page stays. Time in which something is in front of it does not count.
+      default: 30
+      selector:
+        number:
+          min: 2
+          max: 3600
+          mode: box
+          unit_of_measurement: s
+
+mode: queued
+
+triggers: !input trigger
+
+conditions: !input condition
+
+actions:
+  - action: pixoo_claude.show_page
+    data:
+      page: !input page
+      duration: !input duration

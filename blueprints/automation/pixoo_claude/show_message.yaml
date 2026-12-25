@@ -1,0 +1,79 @@
+blueprint:
+  name: "Pixoo Claude: show a message when something happens"
+  description: >-
+    Shows a message on your Pixoo 64 once, for example when the washing machine
+    is done. Messages wait for each other. One with the same title takes the place
+    of the older one.
+  domain: automation
+  author: ijtan
+  source_url: https://github.com/ijtan/pixoo-claude-hacs/blob/main/blueprints/automation/pixoo_claude/show_message.yaml
+  homeassistant:
+    min_version: 2026.12.0
+  input:
+    trigger:
+      name: When
+      description: What has to happen.
+      selector:
+        trigger:
+    condition:
+      name: Only if
+      description: Optional. All of these have to be met.
+      default: []
+      selector:
+        condition:
+    title:
+      name: Title
+      description: The large line. Short is best. Templates work.
+      selector:
+        text:
+    text:
+      name: Text
+      description: Optional. Smaller text under the title. Templates work.
+      default: ""
+      selector:
+        text:
+          multiline: true
+    icon:
+      name: Icon
+      description: Optional. One of the names in the documentation, such as washer or bell.
+      default: "none"
+      selector:
+        text:
+    severity:
+      name: Severity
+      description: Sets the colour. A critical message goes before everything else.
+      default: info
+      selector:
+        select:
+          options:
+            - label: Information
+              value: info
+            - label: Warning
+              value: warning
+            - label: Critical
+              value: critical
+    duration:
+      name: Duration
+      description: How long the message stays.
+      default: 15
+      selector:
+        number:
+          min: 2
+          max: 3600
+          mode: box
+          unit_of_measurement: s
+
+mode: queued
+
+triggers: !input trigger
+
+conditions: !input condition
+
+actions:
+  - action: pixoo_claude.show_message
+    data:
+      title: !input title
+      text: !input text
+      icon: !input icon
+      severity: !input severity
+      duration: !input duration

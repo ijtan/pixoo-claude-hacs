@@ -19,7 +19,8 @@ from homeassistant.config_entries import (
 )
 from homeassistant.const import UnitOfLength, UnitOfPrecipitationDepth
 from homeassistant.core import HomeAssistant, callback, split_entity_id
-from homeassistant.data_entry_flow import AbortFlow, section
+from homeassistant.data_entry_flow import AbortFlow, Required, section
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     BooleanSelector,
@@ -42,6 +43,13 @@ from homeassistant.helpers.selector import (
 from homeassistant.util.unit_conversion import DistanceConverter
 
 from .client import PixooClient, PixooError
+from .conditions import (
+    RawConditionSelector,
+    TriggerConditionError,
+    async_validate,
+    from_old_settings,
+    problem_text,
+)
 from .const import (
     ALTITUDE_AUTO,
     ALTITUDE_UNITS,
@@ -68,11 +76,13 @@ from .const import (
     CONF_DONE_MINUTES,
     CONF_DWELL,
     CONF_ENTITY_ID,
+    CONF_EVERY_MINUTES,
     CONF_FINISH_ENTITY,
     CONF_FLASH_THRESHOLD,
     CONF_HIGHLIGHTS,
     CONF_HISTORY_HOURS,
     CONF_HOLD_MINUTES,
+    CONF_HOW_OFTEN,
     CONF_ICON,
     CONF_INVERT,
     CONF_IP_ADDRESS,
@@ -86,6 +96,7 @@ from .const import (
     CONF_METERS,
     CONF_MIN,
     CONF_NAME,
+    CONF_ONLY_IF,
     CONF_OVERHEAD_KM,
     CONF_PAGE_DOTS,
     CONF_PAGE_SECONDS,
@@ -110,6 +121,7 @@ from .const import (
     CONF_ZERO_IS_OFF,
     DEFAULT_AHEAD_HOURS,
     DEFAULT_DONE_MINUTES,
+    DEFAULT_EVERY_MINUTES,
     DEFAULT_HISTORY_HOURS,
     DEFAULT_LEAST_MM,
     DEFAULT_OPTIONS,
@@ -144,6 +156,7 @@ from .photos import (
 from .pixelkit import ACCENT_NAMES, ICON_NAMES, THEME_NAMES
 from .pixelkit.model import Layout, WidgetKind
 from .rain import forecast_kinds, forecast_rank
+from .rotation import Often, choices, default_choice, stored_choice
 from .sources import current_unit, to_number, usable
 from .units import converter
 
@@ -611,10 +624,24 @@ def _sensor_error(data: Mapping[str, Any]) -> str | None:
 # Pages
 
 
-WHEN_SECTION = {
-    vol.Optional(CONF_DWELL): _number(2, 600, "s"),
-    vol.Optional(CONF_SHOW_ENTITY): EntitySelector(),
-}
+def _when_section(kind: str) -> section:
+    """Return the fields that every page has, with what makes sense for this kind."""
+    return section(
+        vol.Schema(
+            {
+                vol.Required(
+                    CONF_HOW_OFTEN, default=default_choice(kind).value
+                ): _choice([choice.value for choice in choices(kind)], CONF_HOW_OFTEN),
+                Required(
+                    CONF_EVERY_MINUTES,
+                    default=DEFAULT_EVERY_MINUTES,
+                    visible={"field": CONF_HOW_OFTEN, "value": Often.MINUTES.value},
+                ): _number(1, 1440, "min"),
+                vol.Optional(CONF_DWELL): _number(2, 600, "s"),
+                vol.Optional(CONF_ONLY_IF): RawConditionSelector(),
+            }
+        )
+    )
 
 
 FIELD_RADAR = "radar_range"
@@ -656,7 +683,17 @@ class PageFlow(ConfigSubentryFlow):
     ) -> SubentryFlowResult:
         """Open the form of the stored page."""
         subentry = self._get_reconfigure_subentry()
-        self._data = {**subentry.data, CONF_TITLE: subentry.title}
+        self._data = {
+            **subentry.data,
+            CONF_TITLE: subentry.title,
+            CONF_HOW_OFTEN: stored_choice(subentry.data).value,
+        }
+        if entity_id := self._data.pop(CONF_SHOW_ENTITY, None):
+            # Saved before 2.3.0. The editor shows the same as a condition.
+            self._data[CONF_ONLY_IF] = from_old_settings(
+                subentry.data, self.hass.states.get(entity_id)
+            )
+        self._data.pop(CONF_SHOW_STATES, None)
         steps = {
             KIND_USAGE: self.async_step_usage,
             KIND_JOB: self.async_step_job,
@@ -704,9 +741,7 @@ class PageFlow(ConfigSubentryFlow):
                 vol.Required(CONF_LAYOUT, default=Layout.AUTO.value): _choice(
                     [layout.value for layout in Layout], "layout"
                 ),
-                vol.Required(SECTION_WHEN): section(
-                    vol.Schema(WHEN_SECTION), {"collapsed": True}
-                ),
+                vol.Required(SECTION_WHEN): _when_section(KIND_SENSORS),
             }
         )
         errors: dict[str, str] = {}
@@ -721,7 +756,7 @@ class PageFlow(ConfigSubentryFlow):
             elif len(chosen) > MAX_PER_PAGE:
                 errors[CONF_SENSORS] = "too_many_sensors"
             else:
-                return await self._continue(KIND_SENSORS, shown)
+                return await self._continue(KIND_SENSORS, shown, schema, user_input)
         return self._page_form(
             KIND_SENSORS, schema, _in_sections(schema, shown), errors
         )
@@ -746,9 +781,7 @@ class PageFlow(ConfigSubentryFlow):
                 ),
                 {"collapsed": number > 0},
             )
-        fields[vol.Required(SECTION_WHEN)] = section(
-            vol.Schema(WHEN_SECTION), {"collapsed": True}
-        )
+        fields[vol.Required(SECTION_WHEN)] = _when_section(KIND_USAGE)
         schema = vol.Schema(fields)
         if user_input is not None:
             data = _flat(
@@ -765,7 +798,7 @@ class PageFlow(ConfigSubentryFlow):
                 if CONF_ENTITY_ID in meter
             ]
             if CONF_TITLE in data:
-                return await self._continue(KIND_USAGE, data)
+                return await self._continue(KIND_USAGE, data, schema, user_input)
             return self._page_form(
                 KIND_USAGE, schema, user_input, {CONF_TITLE: "title_needed"}
             )
@@ -800,9 +833,7 @@ class PageFlow(ConfigSubentryFlow):
                 vol.Required(SECTION_EXTRA): section(
                     vol.Schema(extra), {"collapsed": True}
                 ),
-                vol.Required(SECTION_WHEN): section(
-                    vol.Schema(WHEN_SECTION), {"collapsed": True}
-                ),
+                vol.Required(SECTION_WHEN): _when_section(KIND_JOB),
             }
         )
         errors: dict[str, str] = {}
@@ -822,7 +853,7 @@ class PageFlow(ConfigSubentryFlow):
             elif len(shown.get(CONF_SENSORS) or ()) > JOB_SENSORS:
                 errors["base"] = "too_many_job_sensors"
             else:
-                return await self._continue(KIND_JOB, shown)
+                return await self._continue(KIND_JOB, shown, schema, user_input)
         return self._page_form(KIND_JOB, schema, _in_sections(schema, shown), errors)
 
     def _flight_sensor_choice(self, unit: str) -> tuple[SelectSelector, str] | None:
@@ -876,9 +907,7 @@ class PageFlow(ConfigSubentryFlow):
                 vol.Required(CONF_ALTITUDE_UNIT, default=ALTITUDE_AUTO): _choice(
                     [ALTITUDE_AUTO, *ALTITUDE_UNITS], "altitude_unit"
                 ),
-                vol.Required(SECTION_WHEN): section(
-                    vol.Schema(WHEN_SECTION), {"collapsed": True}
-                ),
+                vol.Required(SECTION_WHEN): _when_section(KIND_FLIGHTS),
             }
         )
         errors: dict[str, str] = {}
@@ -899,7 +928,7 @@ class PageFlow(ConfigSubentryFlow):
                             ),
                             3,
                         )
-                return await self._continue(KIND_FLIGHTS, shown)
+                return await self._continue(KIND_FLIGHTS, shown, schema, user_input)
             errors[CONF_TITLE] = "title_needed"
         return self._page_form(
             KIND_FLIGHTS, schema, _in_sections(schema, shown), errors
@@ -945,9 +974,7 @@ class PageFlow(ConfigSubentryFlow):
                 vol.Required(
                     FIELD_LEAST, default=shown_least(DEFAULT_LEAST_MM)
                 ): _number(step, most, unit, step),
-                vol.Required(SECTION_WHEN): section(
-                    vol.Schema(WHEN_SECTION), {"collapsed": True}
-                ),
+                vol.Required(SECTION_WHEN): _when_section(KIND_RAIN),
             }
         )
         errors: dict[str, str] = {}
@@ -972,7 +999,7 @@ class PageFlow(ConfigSubentryFlow):
                     ),
                     3,
                 )
-                return await self._continue(KIND_RAIN, shown)
+                return await self._continue(KIND_RAIN, shown, schema, user_input)
         return self._page_form(KIND_RAIN, schema, _in_sections(schema, shown), errors)
 
     async def async_step_photos(
@@ -988,12 +1015,7 @@ class PageFlow(ConfigSubentryFlow):
                 vol.Required(CONF_ALBUM): MediaSelector(
                     MediaSelectorConfig(accept=["directory"])
                 ),
-                vol.Required(CONF_PHOTOS_WHEN, default=PHOTOS_IN_TURN): _choice(
-                    [PHOTOS_IN_TURN, PHOTOS_WHEN_IDLE], "photos_when"
-                ),
-                vol.Required(SECTION_WHEN): section(
-                    vol.Schema(WHEN_SECTION), {"collapsed": True}
-                ),
+                vol.Required(SECTION_WHEN): _when_section(KIND_PHOTOS),
             }
         )
         errors: dict[str, str] = {}
@@ -1010,12 +1032,12 @@ class PageFlow(ConfigSubentryFlow):
             elif stored and stored[CONTENT_ID] == album[CONTENT_ID]:
                 # Not looked at again, so the rest can change while it is away.
                 shown[CONF_ALBUM_PARENT] = self._data.get(CONF_ALBUM_PARENT)
-                return await self._continue(KIND_PHOTOS, shown)
+                return await self._continue(KIND_PHOTOS, shown, schema, user_input)
             else:
                 parent = await async_find_parent(self.hass, album)
                 if (error := await self._album_error(album[CONTENT_ID])) is None:
                     shown[CONF_ALBUM_PARENT] = parent
-                    return await self._continue(KIND_PHOTOS, shown)
+                    return await self._continue(KIND_PHOTOS, shown, schema, user_input)
                 errors[CONF_ALBUM] = error
         return self._page_form(KIND_PHOTOS, schema, _in_sections(schema, shown), errors)
 
@@ -1037,68 +1059,78 @@ class PageFlow(ConfigSubentryFlow):
         schema: vol.Schema,
         shown: Mapping[str, Any],
         errors: dict[str, str],
+        problem: str = "",
     ) -> SubentryFlowResult:
         return self.async_show_form(
             step_id=kind,
             data_schema=self.add_suggested_values_to_schema(schema, shown),
             errors=errors,
+            description_placeholders={"problem": problem},
         )
 
-    async def _continue(self, kind: str, data: Mapping[str, Any]) -> SubentryFlowResult:
-        """Ask for the states of the chosen entities, if there are any."""
-        kept = {
-            key: self._data[key]
-            for key in (CONF_ACTIVE_STATES, CONF_SHOW_STATES)
-            if key in self._data
-        }
-        same = {
-            CONF_ACTIVE_STATES: CONF_STATE_ENTITY,
-            CONF_SHOW_STATES: CONF_SHOW_ENTITY,
-        }
-        self._data = {
-            CONF_KIND: kind,
-            **data,
-            **{
-                key: value
-                for key, value in kept.items()
-                if data.get(same[key]) == self._data.get(same[key])
-            },
-        }
-        if CONF_STATE_ENTITY in data or CONF_SHOW_ENTITY in data:
+    async def _continue(
+        self,
+        kind: str,
+        given: Mapping[str, Any],
+        schema: vol.Schema,
+        user_input: Mapping[str, Any],
+    ) -> SubentryFlowResult:
+        """Check the condition, then ask when a job runs."""
+        data = dict(given)
+        if not data.get(CONF_ONLY_IF):
+            data.pop(CONF_ONLY_IF, None)
+        else:
+            error, problem = "", ""
+            try:
+                await async_validate(self.hass, data[CONF_ONLY_IF])
+            except TriggerConditionError:
+                error = "condition_trigger"
+            except (vol.Invalid, HomeAssistantError) as err:
+                error, problem = "condition_fault", problem_text(err)
+            if error:
+                return self._page_form(
+                    kind, schema, user_input, {"base": error}, problem
+                )
+        if kind == KIND_PHOTOS:
+            # Version 2.2.0 reads this one, so a downgrade shows the same.
+            idle = data.get(CONF_HOW_OFTEN) == Often.IDLE
+            data[CONF_PHOTOS_WHEN] = PHOTOS_WHEN_IDLE if idle else PHOTOS_IN_TURN
+        if data.get(CONF_STATE_ENTITY) == self._data.get(CONF_STATE_ENTITY):
+            states = self._data.get(CONF_ACTIVE_STATES)
+        else:
+            states = None
+        self._data = {CONF_KIND: kind, **data}
+        if states:
+            self._data[CONF_ACTIVE_STATES] = states
+        if CONF_STATE_ENTITY in data:
             return await self.async_step_states()
         return self._save()
 
     async def async_step_states(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
-        """Ask in which states the job runs and the page is shown."""
-        fields: dict[vol.Marker, Any] = {}
-        names = {"job": "-", "condition": "-"}
-        if entity_id := self._data.get(CONF_STATE_ENTITY):
-            fields[vol.Required(CONF_ACTIVE_STATES)] = StateSelector(
-                StateSelectorConfig(entity_id=entity_id, multiple=True)
-            )
-            names["job"] = _entity_name(self.hass, entity_id)
-        if entity_id := self._data.get(CONF_SHOW_ENTITY):
-            fields[vol.Required(CONF_SHOW_STATES)] = StateSelector(
-                StateSelectorConfig(entity_id=entity_id, multiple=True)
-            )
-            names["condition"] = _entity_name(self.hass, entity_id)
+        """Ask in which states the job runs."""
+        entity_id = self._data[CONF_STATE_ENTITY]
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_ACTIVE_STATES): StateSelector(
+                    StateSelectorConfig(entity_id=entity_id, multiple=True)
+                )
+            }
+        )
         errors: dict[str, str] = {}
         if user_input is not None:
-            errors = {
-                str(key): "pick_state" for key in fields if not user_input.get(str(key))
-            }
-            if not errors:
+            if user_input[CONF_ACTIVE_STATES]:
                 self._data.update(user_input)
                 return self._save()
+            errors[CONF_ACTIVE_STATES] = "pick_state"
         return self.async_show_form(
             step_id="states",
             data_schema=self.add_suggested_values_to_schema(
-                vol.Schema(fields), user_input or self._data
+                schema, user_input or self._data
             ),
             errors=errors,
-            description_placeholders=names,
+            description_placeholders={"job": _entity_name(self.hass, entity_id)},
         )
 
     def _save(self) -> SubentryFlowResult:

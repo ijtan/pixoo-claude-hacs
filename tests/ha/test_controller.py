@@ -1,42 +1,68 @@
 """The display worker, with hours of panel time in milliseconds."""
 
 import asyncio
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 import pytest
 
 from custom_components.pixoo_claude import controller as c
 from custom_components.pixoo_claude.models import Scene, Slot
 from custom_components.pixoo_claude.pixelkit.model import MessagePage, Style
+from custom_components.pixoo_claude.rotation import Rotation, Turn
 
 from .fakes import FakeClock, FakePanel, Painter, PanelClient, flickers, settle
 
 
+@dataclass(frozen=True, slots=True)
+class Timed(Slot):
+    """A page with its time, which only the rotation has to know."""
+
+    dwell: float = 8.0
+
+
 def slot(name, text="", *, event="", dwell=8.0, urgency=0):
-    return Slot(
-        name, MessagePage(name, text), Style(animate=bool(event)), dwell, event, urgency
-    )
+    page, style = MessagePage(name, text), Style(animate=bool(event))
+    return Timed(name, page, style, event, urgency, dwell=dwell)
 
 
 class Script:
-    """A scene source that tests change by hand."""
+    """Pages that tests change by hand, in the real rotation."""
 
     def __init__(self, *slots):
         self.slots = list(slots)
         self.front = None
         self.next_change = None
         self.front_seen = []
+        self.dark = []
+        self.rotation = Rotation()
+        self.places = {}
 
     def scene(self, now):
-        return Scene(tuple(self.slots), self.front, self.next_change)
+        if self.front is not None:
+            return Scene(self.front, self.next_change)
+        turns = [
+            Turn(s.key, self.places.setdefault(s.key, len(self.places)), s.dwell)
+            for s in self.slots
+        ]
+        turn = self.rotation.choose(turns, now)
+        found = next((s for s in self.slots if turn and s.key == turn.key), None)
+        times = [self.next_change, self.rotation.turn_ends(turns)]
+        return Scene(found, min((t for t in times if t is not None), default=None))
 
-    def page_shown(self, key, now):
-        pass
+    def shown(self, slot, now):
+        if self.front is None:
+            self.rotation.shown(now)
+        else:
+            self.rotation.covered(now)
+            self.front_seen.append((slot.key, now))
 
-    def front_shown(self, key, now):
-        self.front_seen.append((key, now))
+    def went_dark(self, now):
+        self.dark.append(now)
+        self.rotation.covered(now)
 
-    def dismiss_front(self):
+    def next_page(self, now):
+        if self.front is None:
+            self.rotation.skip()
         self.front = None
 
 
@@ -122,8 +148,8 @@ async def test_nothing_is_sent_while_nothing_changes(rig):
 async def test_same_pixels_are_not_sent_again(rig):
     same = MessagePage("same")
     r = await rig(
-        Slot("a", same, Style(animate=False), 5.0),
-        Slot("b", same, Style(animate=False), 5.0),
+        Timed("a", same, Style(animate=False), dwell=5.0),
+        Timed("b", same, Style(animate=False), dwell=5.0),
     )
     await r.clock.advance(100)
     assert len(r.panel.uploads) == 1

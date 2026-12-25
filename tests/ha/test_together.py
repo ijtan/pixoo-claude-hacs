@@ -74,13 +74,12 @@ async def test_photos_make_room_for_rain(home, gallery, weather):
     assert shown(home, gallery, start)[0] != before
 
 
-async def test_dry_only_stands_in_until_there_are_photos(home, gallery, weather):
+async def test_dry_does_not_stand_in_for_photos(home, gallery, weather):
     gallery.add(1, 2)
     gallery.away = "raises"
     await home.set_up(rain(), album(photos_when="when_idle"), **STILL)
-    await watch(home, 10)
-    assert isinstance(home.page, RainPage)
-    assert home.page.kind is None
+    await watch(home, 20)
+    assert home.panel.channel == 1, "there is nothing to show"
     gallery.away = None
     await watch(home, 60)
     assert isinstance(home.page, PhotoPage)

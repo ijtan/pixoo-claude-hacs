@@ -215,7 +215,7 @@ def _precision(hass: HomeAssistant, state: State) -> int | None:
 
 @dataclass(slots=True)
 class Memory:
-    """Alert and job state, so changing an option does not repeat alerts."""
+    """Alert, job and turn state, so changing an option does not repeat alerts."""
 
     paused: bool = False
     kept: dict[str, tuple[object, Any]] = field(default_factory=dict)

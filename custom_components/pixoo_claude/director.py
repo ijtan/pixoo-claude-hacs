@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, replace
-from enum import StrEnum
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from functools import partial
 import logging
 from typing import Any
@@ -13,6 +12,8 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
+from .alarms import Alarm
+from .conditions import PageCondition
 from .const import (
     CONF_ALERT_COOLDOWN,
     CONF_ALERT_PRIORITY,
@@ -30,9 +31,9 @@ from .const import (
     CONF_KIND,
     CONF_LAYOUT,
     CONF_METERS,
+    CONF_ONLY_IF,
     CONF_PAGE_DOTS,
     CONF_PAGE_SECONDS,
-    CONF_PHOTOS_WHEN,
     CONF_SENSORS,
     CONF_SHOW_CLOCK,
     CONF_SHOW_ENTITY,
@@ -45,13 +46,13 @@ from .const import (
     KIND_RAIN,
     KIND_USAGE,
     MAX_PER_PAGE,
-    PHOTOS_WHEN_IDLE,
     SUBENTRY_PAGE,
     SUBENTRY_SENSOR,
 )
 from .flights import FlightSource
 from .history import HistoryCache
-from .jobs import JobSource
+from .jobs import JobBook, JobSource, LitTime
+from .line import SHORTEST_ALERT, Item, Level, Line, Reason
 from .models import PixooConfigEntry, Scene, Slot
 from .photos import PhotoSource
 from .pixelkit.model import (
@@ -70,6 +71,14 @@ from .pixelkit.model import (
     UsagePage,
 )
 from .rain import RainSource
+from .rotation import (
+    Often,
+    Rotation,
+    Turn,
+    stored_choice,
+    stored_minutes,
+    taking_part,
+)
 from .sources import Memory, SensorConfig, SensorSource, usable
 from .usage import (
     CLAUDE_DOMAIN,
@@ -84,26 +93,26 @@ from .usage import (
 
 _LOGGER = logging.getLogger(__name__)
 
-SHORTEST_FRONT = 5.0
-"""An alert that ends at once still stays this long, so pages do not flip."""
-UNSEEN_LIMIT = 120.0
-"""How long a message waits for a panel that is off or offline."""
+AMBER_REST = 600.0
+"""Seconds until a page may come in front again because a value turned amber."""
 
 
 @dataclass(slots=True)
 class PageSource:
-    """One page of the rotation: how to build it and when it counts."""
+    """One page: how to build it and when it is shown."""
 
     key: str
     name: str
     dwell: float
     build: Callable[[float], Page | None]
+    often: Often = Often.ROUND
+    minutes: float = 0.0
+    condition: PageCondition | None = None
     show_entity: str | None = None
+    """This and the next are the condition of a page saved before 2.3.0."""
     show_states: frozenset[str] = frozenset()
     sensors: tuple[SensorSource, ...] = ()
     alias: str = ""
-    filler: bool = False
-    """Only shown when no other page is worth it."""
 
     def is_called(self, name: str) -> bool:
         """Return True if this is a name for the page."""
@@ -111,50 +120,14 @@ class PageSource:
         return name.strip().casefold() in [known.casefold() for known in names if known]
 
 
-class Reason(StrEnum):
-    """Why something is shown before the rotation."""
-
-    HIGHLIGHT = "highlight"
-    OVERHEAD = "overhead"
-    REQUEST = "request"
-    MESSAGE = "message"
-    ALERT = "alert"
-
-
-RANK = {Reason.HIGHLIGHT: 0, Reason.OVERHEAD: 1}
-"""These never cover what somebody asked for or what is wrong. The rest is equal."""
-
-
 @dataclass(slots=True)
-class Front:
-    """Something that is shown before the rotation, for a limited time."""
+class SensorNews:
+    """What was told about the sensors of a panel."""
 
-    reason: Reason
-    key: str
-    event: str
-    seconds: float
-    created: float
-    build: Callable[[float], Page | None]
-    sensors: tuple[SensorSource, ...] = ()
-    """The critical sensors an alert is about."""
-    until: float | None = None
-    expires: float | None = None
-    """When it is too late to show it, for what happens at one moment only."""
-    shown: Callable[[float], None] | None = None
-    """Called when it is on the panel, or was sent away before that."""
-
-    def is_over(self, now: float) -> bool:
-        """Return True when it had its time or is not needed any more."""
-        critical = [sensor.is_critical(now) for sensor in self.sensors]
-        if self.until is None:
-            if self.sensors:
-                return True not in critical
-            if self.expires is not None:
-                return now >= self.expires
-            return now >= self.created + UNSEEN_LIMIT
-        seen_enough = now >= self.until - self.seconds + SHORTEST_FRONT
-        cleared = bool(critical) and all(state is False for state in critical)
-        return now >= self.until or (seen_enough and cleared)
+    alarms: dict[str, Alarm] = field(default_factory=dict)
+    severity: dict[str, Severity] = field(default_factory=dict)
+    amber_rest_until: dict[str, float] = field(default_factory=dict)
+    """For each page."""
 
 
 class Director:
@@ -177,11 +150,18 @@ class Director:
         self.options = options
         self._page_seconds = max(2.0, float(options[CONF_PAGE_SECONDS]))
         self._history = HistoryCache(hass, entry, wake)
-        self._announced: set[str] = memory.keep("announced", None, set)
-        self._quiet_until: dict[str, float] = memory.keep("quiet", None, dict)
-        self._fronts: list[Front] = []
-        self._events = 0
+        self._news: SensorNews = memory.keep("sensor news", None, SensorNews)
+        self._rotation: Rotation = memory.keep("rotation", None, Rotation)
+        self._rotation.covered(now())
+        self._line = Line()
+        self._messages = 0
+        self._lit: LitTime = memory.keep("lit", None, LitTime)
+        self._dark_since: float | None = None
+        self._book: JobBook = memory.keep("jobs", None, JobBook)
+        self._book.jobs.clear()
+        self._problem_changed: Callable[[], None] = lambda: None
         self._broken: set[str] = set()
+        self._on_panel: Slot | None = None
 
         self._sensors = {
             subentry.subentry_id: SensorSource(
@@ -211,26 +191,44 @@ class Director:
             [sensor for key, sensor in self._sensors.items() if key not in placed]
         )
 
-        self.entity_ids: frozenset[str] = frozenset(
-            {sensor.config.entity_id for sensor in self._sensors.values()}
-            | {
-                entity_id
-                for usage in self._usage.values()
-                for entity_id in usage.config.entity_ids()
-            }
-            | {
-                entity_id
-                for job in self._jobs.values()
-                for entity_id in job.entity_ids()
-            }
-            | {
-                source.entity_id
-                for source in self._flights.values()
-                if source.entity_id
-            }
-            | {rain.entity_id for rain in self._rain.values() if rain.entity_id}
-            | {page.show_entity for page in self._pages if page.show_entity}
-        )
+        # A page that was deleted while Home Assistant was off does not come back.
+        self._book.saved.clear()
+
+    @property
+    def entity_ids(self) -> frozenset[str]:
+        """Return every entity that is read. Conditions also follow their own."""
+        found: set[str | None] = {
+            sensor.config.entity_id for sensor in self._sensors.values()
+        }
+        for usage in self._usage.values():
+            found |= usage.config.entity_ids()
+        for job in self._jobs.values():
+            found |= job.entity_ids()
+        found |= {source.entity_id for source in self._flights.values()}
+        found |= {rain.entity_id for rain in self._rain.values()}
+        for page in self._pages:
+            found.add(page.show_entity)
+            if page.condition is not None:
+                found |= page.condition.entity_ids
+        return frozenset(entity_id for entity_id in found if entity_id)
+
+    async def async_start(self) -> None:
+        """Begin to follow the conditions of the pages."""
+        for page in self._pages:
+            if page.condition is not None:
+                await page.condition.async_start()
+        self._wake()
+
+    def stop(self) -> None:
+        """Let go of the conditions, and stop the time of finished jobs."""
+        self.went_dark(self._now())
+        for page in self._pages:
+            if page.condition is not None:
+                page.condition.stop()
+
+    def _condition_changed(self) -> None:
+        self._problem_changed()
+        self._wake()
 
     # Building the list of pages
 
@@ -271,7 +269,16 @@ class Director:
                 dwell,
             )
         elif kind == KIND_JOB:
-            job = JobSource(self._hass, key, title, data, memory)
+            job = JobSource(
+                self._hass,
+                key,
+                title,
+                data,
+                memory,
+                self._now(),
+                self._lit,
+                self._book,
+            )
             self._jobs[key] = job
             page = PageSource(
                 key,
@@ -308,7 +315,6 @@ class Director:
             )
             self._photos[key] = photos
             page = PageSource(key, title, dwell, photos.page)
-            page.filler = data.get(CONF_PHOTOS_WHEN) == PHOTOS_WHEN_IDLE
             self._pages.append(page)
         else:
             if not sensors:
@@ -318,6 +324,12 @@ class Director:
             except ValueError:
                 layout = Layout.AUTO
             page = self._add_sensor_page(key, title, dwell, sensors, layout)
+        page.often = stored_choice(data)
+        page.minutes = stored_minutes(data)
+        if conditions := data.get(CONF_ONLY_IF):
+            page.condition = PageCondition(
+                self._hass, conditions, self._condition_changed
+            )
         page.show_entity = data.get(CONF_SHOW_ENTITY) or None
         page.show_states = frozenset(
             str(state).casefold() for state in data.get(CONF_SHOW_STATES) or ()
@@ -390,151 +402,283 @@ class Director:
     # Following the states
 
     def observe(self) -> None:
-        """Take note of all current states: alerts, milestones, finished jobs."""
+        """Take note of all current states, and of what happened."""
         now = self._now()
+        for page in self._pages:
+            if page.condition is not None:
+                page.condition.look()
         for sensor in self._sensors.values():
             self._safely(sensor.config.label, sensor.observe, now)
-            if sensor.is_critical(now) is False:
-                self._announced.discard(sensor.config.key)
+        self._follow_sensors(now)
         for job in self._jobs.values():
             self._safely(job.title, job.observe, now)
         for source in self._flights.values():
             self._safely(source.title, source.observe, now)
-        for rain in self._rain.values():
-            self._safely(rain.title, rain.observe, now)
-        for key, usage in self._usage.items():
+        for page in self._pages:
+            if (rain := self._rain.get(page.key)) is not None:
+                self._safely(rain.title, rain.observe, now)
+                if self._safely(rain.title, rain.is_news, now):
+                    self._bring_forward(page, Reason.RAIN, page.build, now)
             if (
-                self._safely(usage.config.title, usage.observe)
+                (usage := self._usage.get(page.key)) is not None
+                and self._safely(usage.config.title, usage.observe)
                 and self.options[CONF_HIGHLIGHTS]
             ):
-                self._highlight(key, now)
+                self._bring_forward(
+                    page, Reason.USAGE, partial(self._lit_up, page), now
+                )
 
-    def _wants_alert(self, sensor: SensorSource, now: float) -> bool:
-        """Return True for a critical sensor that did not take over yet."""
-        return (
-            bool(self.options[CONF_ALERT_PRIORITY])
-            and sensor.config.key not in self._announced
-            and sensor.is_critical(now) is True
+    def _follow_sensors(self, now: float) -> None:
+        """Take note of values that turned amber or red, or are good again."""
+        news = self._news
+        turned = {
+            key
+            for key, sensor in self._sensors.items()
+            if self._safely(sensor.config.label, self._turned_amber, sensor, now)
+        }
+        if not turned or not self.options[CONF_ALERT_PRIORITY]:
+            return
+        for page in self._pages:
+            mine = [item for item in page.sensors if item.config.key in turned]
+            if mine and now >= news.amber_rest_until.get(page.key, now):
+                news.amber_rest_until[page.key] = now + AMBER_REST
+                self._bring_forward(
+                    page,
+                    Reason.AMBER,
+                    partial(self._lit_up, page),
+                    now,
+                    is_true=partial(_is_amber, mine),
+                )
+
+    def _turned_amber(self, sensor: SensorSource, now: float) -> bool:
+        """Follow one sensor. Return True when it was good and is amber now."""
+        key, critical = sensor.config.key, sensor.is_critical(now)
+        self._news.alarms.setdefault(key, Alarm()).observe(critical, now)
+        if critical is None:
+            return False
+        before = self._news.severity.get(key)
+        severity = self._news.severity[key] = sensor.judge.severity(now)
+        return before is Severity.OK and severity is Severity.WARN
+
+    def _bring_forward(
+        self,
+        page: PageSource,
+        reason: Reason,
+        build: Callable[[float], Page | None],
+        now: float,
+        **more: Any,
+    ) -> None:
+        """Let a page come in front once, because something happened on it."""
+        self._line.add(
+            Item(
+                Level.EVENT,
+                reason,
+                f"{reason}:{page.key}",
+                page.key,
+                page.dwell,
+                build,
+                now,
+                allowed=lambda _now: self._is_open(page),
+                **more,
+            )
         )
 
+    def _red_sensors(self, page: PageSource, now: float) -> list[SensorSource]:
+        """Return the critical values of a page that nobody closed."""
+        if not self.options[CONF_ALERT_PRIORITY]:
+            return []
+        return [
+            sensor
+            for sensor in page.sensors
+            if self._is_critical(sensor, now) and not self._alarm(sensor).closed
+        ]
+
+    def _is_critical(self, sensor: SensorSource, now: float) -> bool:
+        return self._safely(sensor.config.label, sensor.is_critical, now) is True
+
+    def _alarm(self, sensor: SensorSource) -> Alarm:
+        return self._news.alarms.setdefault(sensor.config.key, Alarm())
+
+    def _alert_time(self, red: Iterable[SensorSource]) -> float | None:
+        """Return from when on one of these critical values takes over, if any."""
+        repeat = 60 * float(self.options[CONF_ALERT_COOLDOWN])
+        times = [self._alarm(sensor).due(repeat) for sensor in red]
+        return min((time for time in times if time is not None), default=None)
+
+    def _still_red(self, page: PageSource, now: float) -> bool | None:
+        """Return whether an alert is still needed. None when nobody knows."""
+        red = [s for s in page.sensors if self._alarm(s).since is not None]
+        if not red:
+            return False
+        return True if any(self._is_critical(s, now) for s in red) else None
+
     def _bring_alerts_forward(self, now: float) -> None:
-        """Give every page with a new alert one turn before the others.
+        """Let every page with a critical value take over when it is time to.
 
         This looks at the present only, and only when the panel can show it. What
         came and went while the screen was off or away leaves nothing behind.
         """
+        alerts = {
+            item.key: item
+            for item in self._line.of(Level.CRITICAL)
+            if item.reason is Reason.CRITICAL
+        }
+        taken: set[str] = set()
         for page in self._pages:
-            due = [
+            red = [
                 sensor
-                for sensor in page.sensors
-                if self._wants_alert(sensor, now)
-                and now >= self._quiet_until.get(sensor.config.key, now)
+                for sensor in self._red_sensors(page, now)
+                if sensor.config.key not in taken
             ]
-            waiting = next(
-                (
-                    front
-                    for front in self._fronts
-                    if front.reason is Reason.ALERT and front.key == page.key
-                ),
-                None,
-            )
-            if waiting is not None:
-                if waiting.until is None or not due:
-                    continue
-                self._fronts.remove(waiting)
-                due += [item for item in waiting.sensors if item not in due]
-            if due:
-                self._add_front(
-                    Reason.ALERT,
-                    page.key,
-                    float(self.options[CONF_ALERT_SECONDS]),
-                    partial(self._alert_page, page, tuple(due)),
-                    tuple(due),
+            if (item := alerts.get(page.key)) is not None:
+                # One takeover counts for all of them, if there is time to see it.
+                if item.is_on and item.left(now) >= SHORTEST_ALERT:
+                    self._tell([s for s in red if not self._alarm(s).told], now)
+            elif (due := self._alert_time(red)) is None or due > now:
+                continue
+            else:
+                self._line.add(
+                    Item(
+                        Level.CRITICAL,
+                        Reason.CRITICAL,
+                        f"{Reason.CRITICAL}:{page.key}",
+                        page.key,
+                        float(self.options[CONF_ALERT_SECONDS]),
+                        partial(self._alert_page, page),
+                        now,
+                        is_true=partial(self._still_red, page),
+                        on_shown=partial(self._alert_shown, page),
+                        waits=True,
+                    )
+                )
+            taken |= {sensor.config.key for sensor in red}
+
+    def _alert_shown(self, page: PageSource, now: float) -> None:
+        self._tell(self._red_sensors(page, now), now)
+
+    def _tell(self, sensors: Iterable[SensorSource], now: float) -> None:
+        """Take note that critical values are on the panel."""
+        if rest := 60 * float(self.options[CONF_ALERT_COOLDOWN]):
+            # The other pages get at least as much time as the alert.
+            rest = max(rest, 2 * float(self.options[CONF_ALERT_SECONDS]))
+        for sensor in sensors:
+            self._alarm(sensor).tell(now, rest)
+
+    def _bring_jobs_forward(self, now: float) -> None:
+        """Show once how a job ended. This waits for a panel that is off."""
+        there = {item.source for item in self._line.of(Level.EVENT)}
+        for page in self._pages:
+            job = self._jobs.get(page.key)
+            if (
+                job is not None
+                and f"{Reason.FINISHED}:{page.key}" not in there
+                and self._is_open(page)
+                and job.is_news(now)
+            ):
+                self._bring_forward(
+                    page,
+                    Reason.FINISHED,
+                    page.build,
+                    now,
+                    is_true=job.has_ended,
+                    on_shown=job.end_shown,
+                    waits=True,
                 )
 
     def _bring_aircraft_forward(self, now: float) -> None:
-        """Show an aircraft while it is overhead, if nothing better is in front.
+        """Show an aircraft that comes, and while it is overhead.
 
-        Like alerts, this looks at the present only and nothing waits its turn:
-        an aircraft that passed unseen is gone.
+        Only if nothing else is in front. This looks at the present only and nothing
+        waits for its turn: an aircraft that passed unseen is gone.
         """
+        flying = next(iter(self._line.of(Level.AIRCRAFT)), None)
+        if self._line.of(Level.CRITICAL) or self._line.of(Level.EVENT):
+            if flying is not None:
+                self._line.remove(flying)
+                self._flights[flying.key].gave_way(flying.aircraft, now)
+            return
+        if flying is not None and flying.reason is Reason.OVERHEAD:
+            return
         for page in self._pages:
             source = self._flights.get(page.key)
-            if source is None or not self._condition_met(page):
+            if source is None or not self._is_open(page):
                 continue
-            front = self._current_front(now)
-            if front is not None and front.reason is not Reason.HIGHLIGHT:
+            if found := self._safely(source.title, source.overhead, now):
+                self._show_overhead(page, source, *found, now)
                 return
-            if (found := self._safely(source.title, source.overhead, now)) is None:
-                continue
-            aircraft, until, content = found
-            self._add_front(
+            if flying is None and (
+                coming := self._safely(source.title, source.coming, now)
+            ):
+                self._show_coming(page, source, coming, now)
+                return
+
+    def _show_overhead(
+        self,
+        page: PageSource,
+        source: FlightSource,
+        aircraft: str,
+        until: float,
+        content: OverheadPage,
+        now: float,
+    ) -> None:
+        """Show the aircraft overhead. It takes the place of the radar."""
+        self._line.add(
+            Item(
+                Level.AIRCRAFT,
                 Reason.OVERHEAD,
-                # Not the page's own key: the rotation goes on where it was.
-                f"overhead:{page.key}",
+                Level.AIRCRAFT.name,
+                page.key,
                 until - now,
                 partial(_overhead_page, source, aircraft, content),
-                expires=until,
-                shown=partial(source.was_shown, aircraft),
+                now,
+                allowed=lambda _now: self._is_open(page),
+                on_shown=partial(source.was_shown, aircraft),
+                until=until,
+                aircraft=aircraft,
+            )
+        )
+
+    def _show_coming(
+        self, page: PageSource, source: FlightSource, aircraft: str, now: float
+    ) -> None:
+        """Show the radar until the aircraft is overhead, or turns away."""
+
+        def still_comes(now: float) -> bool:
+            return self._is_open(page) and bool(
+                self._safely(source.title, source.still_comes, aircraft, now)
             )
 
-    def _alert_page(
-        self, page: PageSource, sensors: tuple[SensorSource, ...], now: float
-    ) -> Page:
-        shown = page.build(now)
+        self._line.add(
+            Item(
+                Level.AIRCRAFT,
+                Reason.RADAR,
+                Level.AIRCRAFT.name,
+                page.key,
+                float("inf"),
+                page.build,
+                now,
+                allowed=still_comes,
+                on_shown=source.radar_shown,
+                aircraft=aircraft,
+            )
+        )
+
+    def _alert_page(self, page: PageSource, now: float) -> Page:
+        """Return the whole page, or the critical values if there is none."""
+        shown = self._safely(page.name, page.build, now)
         if isinstance(shown, SensorPage):
             return replace(shown, highlight=True)
         if isinstance(shown, JobPage) and shown.readings:
             return shown
-        return SensorPage("", self._readings(sensors, now), highlight=True)
+        red = [sensor for sensor in page.sensors if self._is_critical(sensor, now)]
+        return SensorPage("", self._readings(red or page.sensors, now), highlight=True)
 
-    def _was_seen(self, front: Front, now: float) -> None:
-        """Do not repeat it, and leave a sensor that flaps some rest."""
-        if front.shown is not None:
-            front.shown(now)
-        rest = 60 * float(self.options[CONF_ALERT_COOLDOWN])
-        for sensor in front.sensors:
-            self._announced.add(sensor.config.key)
-            self._quiet_until[sensor.config.key] = now + rest
-
-    def _highlight(self, key: str, now: float) -> None:
-        page = next(page for page in self._pages if page.key == key)
-
-        def build(now: float) -> Page | None:
-            shown = page.build(now)
-            return (
-                replace(shown, highlight=True)
-                if isinstance(shown, UsagePage)
-                else shown
-            )
-
-        self._add_front(Reason.HIGHLIGHT, key, page.dwell, build)
-
-    def _add_front(
-        self,
-        reason: Reason,
-        key: str,
-        seconds: float,
-        build: Callable[[float], Page | None],
-        sensors: tuple[SensorSource, ...] = (),
-        *,
-        expires: float | None = None,
-        shown: Callable[[float], None] | None = None,
-    ) -> None:
-        self._events += 1
-        self._fronts.append(
-            Front(
-                reason=reason,
-                key=key,
-                event=f"{reason}:{self._events}",
-                seconds=seconds,
-                created=self._now(),
-                build=build,
-                sensors=sensors,
-                expires=expires,
-                shown=shown,
-            )
-        )
+    def _lit_up(self, page: PageSource, now: float) -> Page | None:
+        """Return a page with the look of something that just happened."""
+        shown = page.build(now)
+        if isinstance(shown, UsagePage | SensorPage):
+            return replace(shown, highlight=True)
+        return shown
 
     def unit_problems(self) -> dict[str, tuple[str, str]]:
         """Return the sensors whose levels are in a unit they no longer use."""
@@ -548,8 +692,20 @@ class Director:
         """Return the photo pages whose album cannot be found."""
         return {key for key, source in self._photos.items() if source.missing}
 
-    def on_missing_album(self, listener: Callable[[], None]) -> None:
-        """Call the listener when an album goes missing or is back."""
+    def condition_problems(self) -> dict[str, tuple[list[str], str]]:
+        """Return the pages whose condition cannot be used.
+
+        With the entities that do not exist, or else with what is wrong.
+        """
+        return {
+            page.key: (page.condition.missing, page.condition.problem)
+            for page in self._pages
+            if page.condition is not None and page.condition.problem
+        }
+
+    def on_problem(self, listener: Callable[[], None]) -> None:
+        """Call the listener when an album or a condition breaks, or works again."""
+        self._problem_changed = listener
         for source in self._photos.values():
             source.missing_changed = listener
 
@@ -558,7 +714,7 @@ class Director:
         return [source.describe() for source in self._photos.values()]
 
     def describe(self) -> list[dict[str, Any]]:
-        """Return the pages for diagnostics."""
+        """Return the pages for diagnostics, and why each is shown or not."""
         now = self._now()
         result = []
         for page in self._pages:
@@ -567,7 +723,10 @@ class Director:
                 {
                     "key": page.key,
                     "kind": type(content).__name__ if content else None,
-                    "condition_met": self._condition_met(page),
+                    "why": self._why(page, content),
+                    "how_often": str(page.often),
+                    "minutes": page.minutes if page.often is Often.MINUTES else None,
+                    "condition_met": self._is_open(page),
                     "worth_showing": content is not None
                     and self._is_worth(page, content),
                     "severity": int(_worst(content)) if content else None,
@@ -575,6 +734,26 @@ class Director:
                 }
             )
         return result
+
+    def _why(self, page: PageSource, content: Page | None) -> str:
+        """Return in words why a page is shown or not."""
+        now = self._now()
+        if self._on_panel is not None and self._on_panel.key == page.key:
+            return f"shown: {self._on_panel.reason}"
+        if content is None and page.name in self._broken:
+            return "hidden: a fault, see the log"
+        if not self._is_open(page) and not self._red_sensors(page, now):
+            broken = page.condition is not None and page.condition.problem
+            return f"hidden: the condition {'has a fault' if broken else 'is not met'}"
+        if content is None or not self._is_worth(page, content):
+            return "hidden: nothing to show"
+        if (often := self._often(page, now)) is Often.EVENTS:
+            return "waits: only shown when something happens"
+        if often is Often.IDLE:
+            return "waits: only shown when no other page has something to show"
+        if often is Often.MINUTES:
+            return "waits: shown every some minutes"
+        return "waits: has its turns"
 
     # Requests
 
@@ -584,108 +763,157 @@ class Director:
         return [page.name for page in self._pages]
 
     def show_message(self, page: MessagePage, seconds: float) -> None:
-        """Show a message. A newer message replaces an older one."""
-        self._fronts = [f for f in self._fronts if f.reason is not Reason.MESSAGE]
-        self._add_front(
-            Reason.MESSAGE, f"message:{self._events + 1}", seconds, lambda _now: page
+        """Show a message once. One with the same title takes the older one's place."""
+        now = self._now()
+        self._line.tidy(now)
+        critical = page.severity is Severity.CRITICAL
+        self._messages += 1
+        self._line.add(
+            Item(
+                Level.CRITICAL if critical else Level.EVENT,
+                Reason.MESSAGE,
+                f"{Reason.MESSAGE}:{page.title.strip().casefold()}",
+                f"{Reason.MESSAGE}:{self._messages}",
+                seconds,
+                lambda _now: page,
+                now,
+            )
         )
 
     def show_page(self, name: str, seconds: float | None) -> bool:
-        """Show a page now, also when it is hidden. False if it has no content."""
+        """Show a page instead of the rotation, also when it is hidden.
+
+        False if it has no content.
+        """
         page = next(page for page in self._pages if page.is_called(name))
-        if self._safely(page.name, page.build, self._now()) is None:
+        now = self._now()
+        if self._safely(page.name, page.build, now) is None:
             return False
-        self._fronts = [f for f in self._fronts if f.reason is not Reason.REQUEST]
-        self._add_front(Reason.REQUEST, page.key, seconds or page.dwell, page.build)
+        self._line.add(
+            Item(
+                Level.ASKED,
+                Reason.SHOW_PAGE,
+                Reason.SHOW_PAGE,
+                page.key,
+                seconds or page.dwell,
+                page.build,
+                now,
+            )
+        )
         return True
 
     def has_page(self, name: str) -> bool:
         """Return True if a page has this name."""
         return any(page.is_called(name) for page in self._pages)
 
-    # Scene source for the controller
+    # What the controller asks and tells
 
     def scene(self, now: float) -> Scene:
-        """Return what is worth showing."""
+        """Return what should be on the panel."""
         self.observe()
+        self._line.tidy(now, self._dark_since)
         self._bring_alerts_forward(now)
+        self._bring_jobs_forward(now)
         self._bring_aircraft_forward(now)
-        built = [
-            (page, content)
+        contents = {
+            page.key: content
             for page in self._pages
-            if self._condition_met(page)
+            if (self._is_open(page) or self._red_sensors(page, now))
             and (content := self._safely(page.name, page.build, now)) is not None
+            and self._is_worth(page, content)
+        }
+        turns = [
+            Turn(page.key, place, page.dwell, self._often(page, now), page.minutes)
+            for place, page in enumerate(self._pages)
+            if page.key in contents
         ]
-        worth = [
-            (page, content)
-            for page, content in built
-            if not page.filler and self._is_worth(page, content)
-        ] or [(page, content) for page, content in built if page.filler]
-        if not worth and not self.options[CONF_CLOUD_WHEN_IDLE]:
-            worth = built
-        slots = tuple(
-            self._slot(page.key, content, page.dwell, index, len(worth))
-            for index, (page, content) in enumerate(worth)
-        )
-        front = self._front_slot(now, slots)
-        staying = front or (slots[0] if len(slots) == 1 else None)
+        order = [turn.key for turn in taking_part(turns)]
+        slot = self._front_slot(now, order)
+        stays = slot.key if slot is not None else self._rotation.stays(turns, now)
         for key, source in self._photos.items():
-            source.stays = staying is not None and staying.key == key
-        return Scene(slots, front, self._next_change(now, bool(slots or front)))
-
-    def page_shown(self, key: str, now: float) -> None:
-        """Tell the photo pages which page is on the panel."""
-        for own, source in self._photos.items():
-            self._safely(source.title, source.page_shown, own == key, now)
-
-    def front_shown(self, key: str, now: float) -> None:
-        """Start the time of the front page."""
-        front = self._current_front(now)
-        if front is not None and front.key == key and front.until is None:
-            front.until = now + front.seconds
-            self._was_seen(front, now)
-
-    def dismiss_front(self) -> None:
-        """Drop the front page. With only photos to show, take the next one."""
-        now = self._now()
-        for source in self._photos.values():
-            self._safely(source.title, source.hurry)
-        front = self._current_front(now)
-        if front is not None:
-            self._fronts.remove(front)
-            self._was_seen(front, now)
-
-    def _current_front(self, now: float) -> Front | None:
-        self._fronts = [front for front in self._fronts if not front.is_over(now)]
-        # The newest goes first, and what it covered comes back if it has time
-        # left. A highlight or an aircraft never covers what was asked for.
-        return max(
-            reversed(self._fronts),
-            key=lambda front: RANK.get(front.reason, len(RANK)),
-            default=None,
-        )
-
-    def _front_slot(self, now: float, slots: tuple[Slot, ...]) -> Slot | None:
-        while (front := self._current_front(now)) is not None:
-            content = self._safely(front.key, front.build, now)
-            if content is None:
-                self._fronts.remove(front)
-                continue
-            index = next(
-                (index for index, slot in enumerate(slots) if slot.key == front.key), 0
+            source.stays = stays == key
+        ends = None
+        if slot is None and (turn := self._rotation.choose(turns, now)) is not None:
+            page = next(page for page in self._pages if page.key == turn.key)
+            slot = self._slot(
+                page.key, page.name, contents[page.key], order, _REASONS[turn.often]
             )
+            ends = self._rotation.turn_ends(turns)
+        if slot is None:
+            self._on_panel = None
+        return Scene(slot, self._next_change(now, ends, slot is not None))
+
+    def _often(self, page: PageSource, now: float) -> Often:
+        """Return how often a page takes its turn. What just ended has normal turns."""
+        job = self._jobs.get(page.key)
+        return Often.ROUND if job is not None and job.has_ended(now) else page.often
+
+    def shown(self, slot: Slot, now: float) -> None:
+        """Take note of what is on the panel, and start its time."""
+        self._on_panel = slot
+        self._dark_since = None
+        self._lit.start(now)
+        item = self._line.shown(slot.event, now)
+        if slot.event:
+            self._rotation.covered(now)
+            if any(page.key == slot.key for page in self._pages):
+                self._rotation.seen(slot.key, now)
+        else:
+            self._rotation.shown(now)
+        if item is not None and item.on_shown is not None:
+            item.on_shown(now)
+        for own, source in self._photos.items():
+            self._safely(source.title, source.page_shown, own == slot.key, now)
+
+    def went_dark(self, now: float) -> None:
+        """Stop all times, because nobody sees the panel."""
+        self._on_panel = None
+        self._lit.stop(now)
+        self._rotation.covered(now)
+        self._line.shown("", now)
+        if self._dark_since is None:
+            self._dark_since = now
+
+    def next_page(self, now: float) -> None:
+        """Close what is in front. With nothing there, go to the next page."""
+        item = self._line.on_panel
+        if item is None:
+            for source in self._photos.values():
+                self._safely(source.title, source.hurry)
+            self._rotation.skip()
+            return
+        if item.level is Level.CRITICAL and item.spent(now) < SHORTEST_ALERT:
+            return  # pressed for what was there before
+        self._line.remove(item)
+        if item.reason is Reason.CRITICAL:
+            page = next(page for page in self._pages if page.key == item.key)
+            for sensor in page.sensors:
+                alarm = self._alarm(sensor)
+                alarm.closed = alarm.since is not None
+        elif item.level is Level.AIRCRAFT:
+            self._flights[item.key].gave_way(item.aircraft, now)
+
+    def _front_slot(self, now: float, order: Sequence[str]) -> Slot | None:
+        while (item := self._line.first(now)) is not None:
+            page = next((page for page in self._pages if page.key == item.key), None)
+            name = page.name if page else "Message"
+            content = self._safely(name, item.build, now)
+            if content is None:
+                self._line.remove(item)
+                continue
             return self._slot(
-                front.key, content, front.seconds, index, len(slots), front.event
+                item.key, name, content, order, item.reason, event=item.event
             )
         return None
 
     def _slot(
         self,
         key: str,
+        name: str,
         content: Page,
-        dwell: float,
-        index: int,
-        count: int,
+        order: Sequence[str],
+        reason: Reason,
+        *,
         event: str = "",
     ) -> Slot:
         options = self.options
@@ -701,16 +929,20 @@ class Director:
                 show_remaining=bool(options[CONF_INVERT]),
                 clock=clock,
                 animate=bool(event) or bool(options[CONF_DANCE]),
-                page_index=index,
-                page_count=max(1, count),
+                page_index=order.index(key) if key in order else 0,
+                page_count=max(1, len(order)),
                 show_dots=bool(options[CONF_PAGE_DOTS]),
             ),
-            dwell=dwell,
             event=event,
             urgency=int(_worst(content)),
+            name=name,
+            reason=str(reason),
         )
 
-    def _condition_met(self, page: PageSource) -> bool:
+    def _is_open(self, page: PageSource) -> bool:
+        """Return whether the condition of the page is met."""
+        if page.condition is not None:
+            return page.condition.met
         if page.show_entity is None:
             return True
         state = usable(self._hass.states.get(page.show_entity))
@@ -729,7 +961,9 @@ class Director:
             return content.kind is not None
         return True
 
-    def _next_change(self, now: float, showing: bool) -> float | None:
+    def _next_change(
+        self, now: float, turn_ends: float | None, showing: bool
+    ) -> float | None:
         """Return when the scene changes without a new state."""
         times: list[float | None] = [
             sensor.judge.next_change(now) for sensor in self._sensors.values()
@@ -750,23 +984,16 @@ class Director:
             for rain in self._rain.values()
         ]
         times += [
-            quiet
-            for key, quiet in self._quiet_until.items()
-            if quiet > now
-            and (sensor := self._sensors.get(key)) is not None
-            and self._wants_alert(sensor, now)
+            self._alert_time(self._red_sensors(page, now)) for page in self._pages
         ]
-        for front in self._fronts:
-            times.append(front.until)
-            if front.until is not None:
-                # An alert that has cleared may leave from here on.
-                soonest = front.until - front.seconds + SHORTEST_FRONT
-                times.append(soonest if soonest > now else None)
+        times += [turn_ends, self._line.next_change(now)]
         if showing:
             # Clocks and countdowns are drawn in whole minutes.
             wall = dt_util.utcnow()
             times.append(now + 60 - wall.second - wall.microsecond / 1e6 + 0.05)
-        return min((time for time in times if time is not None), default=None)
+        return min(
+            (time for time in times if time is not None and time > now), default=None
+        )
 
 
 def automatic_accounts(
@@ -794,6 +1021,18 @@ def _worst(content: Page) -> Severity:
     if isinstance(content, RadarPage | OverheadPage | RainPage | PhotoPage):
         return Severity.OK
     return content.severity
+
+
+_REASONS = {
+    Often.MAIN: Reason.MAIN,
+    Often.ROUND: Reason.TURN,
+    Often.MINUTES: Reason.MINUTES,
+    Often.IDLE: Reason.IDLE,
+}
+
+
+def _is_amber(sensors: Iterable[SensorSource], now: float) -> bool:
+    return any(sensor.judge.severity(now) >= Severity.WARN for sensor in sensors)
 
 
 def _overhead_page(

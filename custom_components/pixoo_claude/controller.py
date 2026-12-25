@@ -58,19 +58,19 @@ class Clock:
 
 
 class SceneSource(Protocol):
-    """Where the worker gets its pages."""
+    """Decides what is shown. The worker only shows it, and tells when it did."""
 
     def scene(self, now: float) -> Scene:
-        """Return what is worth showing."""
+        """Return what should be on the panel."""
 
-    def page_shown(self, key: str, now: float) -> None:
-        """Hear that another page, or the front page, is now on the panel."""
+    def shown(self, slot: Slot, now: float) -> None:
+        """Hear that something else is now on the panel."""
 
-    def front_shown(self, key: str, now: float) -> None:
-        """Hear that the front page is on the panel."""
+    def went_dark(self, now: float) -> None:
+        """Hear that nobody sees the panel: it is off or away. May come twice."""
 
-    def dismiss_front(self) -> None:
-        """Drop the front page."""
+    def next_page(self, now: float) -> None:
+        """Go on to what follows."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,15 +130,10 @@ class Controller:
         self._on_panel: bytes | None = None
         self._playing: deque[bytes] = deque()
         self._only_values = False
-        self._shown: Slot | None = None
-        self._shown_at = 0.0
+        self.shown: Slot | None = None
+        """What people see now, or None for the panel's own channel."""
         self._handed_over = False
         self._idle_since: float | None = None
-
-        # Rotation
-        self._turn_key: str | None = None
-        self._turn_index = 0
-        self._skip = False
 
         self._drawn: tuple[Page, Style, Frames] | None = None
         self._broken: set[str] = set()
@@ -192,10 +187,7 @@ class Controller:
 
     def next_page(self) -> None:
         """Go to the next page now."""
-        shown = self._shown
-        self._source.dismiss_front()
-        # A message was on top of the rotation, so the page under it is next.
-        self._skip = shown is None or shown.key == self._turn_key
+        self._source.next_page(self._clock.now())
         self.wake()
 
     async def async_set_brightness(self, percent: int) -> None:
@@ -248,10 +240,14 @@ class Controller:
             now = self._clock.now()
         if self.paused or self._stopping:
             self._came_through()
+            was_dark = self.shown is None
+            self._went_dark(now)
+            if not was_dark:
+                self._notify()
             return self._poll_at
 
         scene = self._source.scene(now)
-        slot = self._choose(scene, now)
+        slot = scene.slot
         if slot is None:
             return min(
                 await self._show_nothing(now), scene.next_change or self._poll_at
@@ -266,58 +262,29 @@ class Controller:
             self._came_through()
             self._playing.clear()
             if self._is_new(slot):
-                self._remember(slot, scene, now)
+                self._remember(slot, now)
                 return now
         else:
-            self._plan(slot, frames, scene, now)
+            self._plan(slot, frames, now)
             if self._playing:
                 due = self._push_due(slot, now)
                 if due <= now:
-                    await self._push(slot, frames, scene)
+                    await self._push(slot, frames)
                     return self._clock.now()
-                return due
+                # Something else may have to come before this value is sent.
+                return min(due, scene.next_change or due)
 
         deadlines = [self._poll_at]
         if scene.next_change is not None:
             deadlines.append(scene.next_change)
-        if len(scene.slots) > 1 and scene.front is None:
-            deadlines.append(self._shown_at + slot.dwell)
         return max(min(deadlines), now + 0.05)
-
-    def _choose(self, scene: Scene, now: float) -> Slot | None:
-        """Pick the page for this moment."""
-        if scene.front is not None:
-            return scene.front
-        slots = scene.slots
-        if not slots:
-            return None
-        if len(slots) == 1:
-            self._skip = False
-        keys = [slot.key for slot in slots]
-        if self._turn_key not in keys:
-            # The page went away. Its place now holds the one that followed it.
-            self._skip = False
-            return slots[self._turn_index % len(slots)]
-        index = keys.index(self._turn_key)
-        time_is_up = (
-            self._shown is not None
-            and self._shown.key == self._turn_key
-            and now - self._shown_at >= slots[index].dwell
-        )
-        if self._skip or time_is_up:
-            index = (index + 1) % len(slots)
-        return slots[index]
 
     def _is_new(self, slot: Slot) -> bool:
         """Return True when showing this slot starts a new visit."""
-        shown = self._shown
-        return (
-            shown is None
-            or shown.key != slot.key
-            or slot.event not in ("", shown.event)
-        )
+        shown = self.shown
+        return shown is None or (shown.key, shown.event) != (slot.key, slot.event)
 
-    def _plan(self, slot: Slot, frames: Frames, scene: Scene, now: float) -> None:
+    def _plan(self, slot: Slot, frames: Frames, now: float) -> None:
         """Decide which pictures still have to go out."""
         if self._is_new(slot):
             burst = frames.burst[: MAX_BURST - 1]
@@ -327,7 +294,7 @@ class Controller:
             self._only_values = False
             if not burst and frames.still == self._on_panel:
                 self._playing.clear()
-                self._remember(slot, scene, now)
+                self._remember(slot, now)
         elif self._playing and not self._only_values:
             # Same page, newer values: finish the burst on the newest picture.
             self._playing[-1] = frames.still
@@ -343,8 +310,8 @@ class Controller:
         if (
             self._only_values
             and self._on_panel is not None
-            and self._shown is not None
-            and slot.urgency <= self._shown.urgency
+            and self.shown is not None
+            and slot.urgency <= self.shown.urgency
         ):
             due = self._last_push + UPDATE_GAP
         tokens = self._allowance(now)
@@ -352,7 +319,7 @@ class Controller:
             due = max(due, now + 1 - tokens)
         return due
 
-    async def _push(self, slot: Slot, frames: Frames, scene: Scene) -> None:
+    async def _push(self, slot: Slot, frames: Frames) -> None:
         """Send the next picture and take note of what is now on the panel."""
         started = self._clock.now()
         self._tokens = self._allowance(started) - 1
@@ -363,28 +330,26 @@ class Controller:
         self._playing.popleft()
         self._on_panel = picture
         self._handed_over = False
+        changed = self.picture != frames.still or self.page_key != slot.key
+        self.picture = frames.still
+        self.page_key = slot.key
         if self._is_new(slot):
-            self._remember(slot, scene, self._clock.now())
+            self._remember(slot, self._clock.now())
         else:
-            self._shown = slot
-        if self.picture != frames.still or self.page_key != slot.key:
-            self.picture = frames.still
-            self.page_key = slot.key
-            self._notify()
+            self.shown = slot
+            if changed:
+                self._notify()
 
-    def _remember(self, slot: Slot, scene: Scene, now: float) -> None:
-        """Start the time of a page that is now on the panel, and move the rotation."""
-        self._shown = slot
-        self._shown_at = now
-        self._source.page_shown(slot.key, now)
-        if scene.front is not None:
-            self._source.front_shown(slot.key, now)
-        for index, other in enumerate(scene.slots):
-            if other.key == slot.key:
-                self._turn_key = slot.key
-                self._turn_index = index
-                self._skip = False
-                break
+    def _remember(self, slot: Slot, now: float) -> None:
+        """Take note that something else is now on the panel."""
+        self.shown = slot
+        self._source.shown(slot, now)
+        self._notify()
+
+    def _went_dark(self, now: float) -> None:
+        """Take note that nobody sees the panel. What comes next is shown anew."""
+        self.shown = None
+        self._source.went_dark(now)
 
     async def _show_nothing(self, now: float) -> float:
         """Give the screen back to the panel, once."""
@@ -399,7 +364,7 @@ class Controller:
         self._handed_over = True
         self._playing.clear()
         self._on_panel = None
-        self._shown = None
+        self.shown = None
         self.picture = None
         self.page_key = None
         self._notify()
@@ -486,5 +451,6 @@ class Controller:
                 "%s: the panel cannot be reached, will keep trying: %s", self._name, err
             )
             self.online = False
+            self._went_dark(self._clock.now())
             self._notify()
         return self._retry_at

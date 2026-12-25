@@ -270,8 +270,9 @@ async def test_aircraft_move_between_updates_and_are_given_up(hass, home, sky):
         math.hypot(*plane.at(seen + 76)), abs=2
     )
     assert len(home.seen_since(start)) >= 6
+    assert home.panel.channel == 0
     await home.wait(30)
-    assert home.page.flights == (), "nobody knows where it is by now"
+    assert home.panel.channel == 1, "nobody knows where it is by now"
 
 
 async def test_a_repeated_position_gets_old(hass, home, sky):
@@ -390,9 +391,15 @@ async def test_overhead_goes_back_to_the_page_it_covered(hass, home, sky):
     )
     await sky.fly(120)
     order = [type(p).__name__ for p in home.seen_since(0)]
+    # The radar shows it coming, so it is in front of the page before.
+    assert order[0] == "SensorPage"
     turn = order.index("OverheadPage")
+    assert set(order[:turn]) == {"SensorPage", "RadarPage"}
     after = [name for name in order[turn:] if name != "OverheadPage"]
-    assert after[0] == order[turn - 1]
+    assert set(after) == {"SensorPage"}
+    assert {
+        p.readings[0].label for p in home.seen_since(0)[turn:] if hasattr(p, "readings")
+    } == {"sensor.a"}
 
 
 @pytest.mark.parametrize("miss", [1.4, 10])
@@ -520,7 +527,8 @@ async def test_alert_or_message_covers_an_aircraft(hass, home, sky, what):
     assert not any(isinstance(p, OverheadPage) for p in home.seen_since(start))
 
 
-async def test_aircraft_goes_before_a_usage_milestone(hass, home, sky):
+async def test_a_usage_level_covers_an_aircraft(hass, home, sky):
+    """An aircraft gives way to anything, and does not come back."""
     from .test_v1_bugs import usage_entity
 
     usage = usage_entity(hass, "session_usage_percent", state="40")
@@ -529,11 +537,12 @@ async def test_aircraft_goes_before_a_usage_milestone(hass, home, sky):
     while not isinstance(home.page, OverheadPage):
         await sky.fly(1, every=1)
         assert home.clock.now() < 1100
+    start = home.clock.now()
     hass.states.async_set(usage, "80")
     await home.wait(5)
-    assert isinstance(home.page, OverheadPage)
+    assert home.page.highlight
     await sky.fly(40)
-    assert any(getattr(p, "highlight", False) for p in home.seen_since(0)), "after it"
+    assert sky.overhead_since(start + 1) == []
 
 
 async def test_nothing_while_the_screen_is_off_nor_later(hass, home, sky):
@@ -563,6 +572,7 @@ async def test_panel_that_was_away_gets_no_old_aircraft(hass, home, sky):
 
 async def test_reload_does_not_repeat_an_aircraft(hass, home, sky):
     sky.planes = [Plane("ZZ1", -5, 0, 90, knots=100)]
+    sky.update()
     await home.set_up(flights(sky))
     while not isinstance(home.page, OverheadPage):
         await sky.fly(1, every=1)
@@ -713,6 +723,7 @@ async def test_flights_page_flow_and_change(hass, home, sky):
         "entity_id": sky.entity_id,
         "overhead_km": 1.0,
         "altitude_unit": "auto",
+        "how_often": "events",
     }
     await hass.async_block_till_done()
 
@@ -728,7 +739,7 @@ async def test_flights_page_flow_and_change(hass, home, sky):
             "radar_range": 30,
             "overhead_distance": 0,
             "altitude_unit": "ft",
-            "when": {"dwell": 12},
+            "when": {"dwell": 12, "how_often": "minutes", "every_minutes": 5},
         },
     )
     assert result["reason"] == "reconfigure_successful"
@@ -738,6 +749,8 @@ async def test_flights_page_flow_and_change(hass, home, sky):
         "radar_km": 30.0,
         "overhead_km": 0.0,
         "altitude_unit": "ft",
+        "how_often": "minutes",
+        "every_minutes": 5,
         "dwell": 12,
     }
     await hass.async_block_till_done()

@@ -2,6 +2,7 @@
 
 import asyncio
 
+import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.pixoo_claude.pixelkit.model import SensorPage, Severity
@@ -117,7 +118,8 @@ async def test_b5_offline_panel_shows_in_home_assistant(hass, home, caplog):
 
 async def test_b6_unavailable_sensor_does_not_keep_its_number(hass, home):
     hass.states.async_set("sensor.a", "10")
-    await home.set_up(sensor("sensor.a"))
+    hass.states.async_set("sensor.b", "1")
+    await home.set_up(sensor("sensor.a"), sensor("sensor.b"))
     await home.state("sensor.a", "unavailable")
     reading = home.page.readings[0]
     assert (reading.available, reading.value, reading.stale_s) == (False, 10, 0)
@@ -125,9 +127,10 @@ async def test_b6_unavailable_sensor_does_not_keep_its_number(hass, home):
     assert home.page.readings[0].stale_s == 180
 
 
-async def test_b6_unavailable_sensor_gives_the_screen_back(hass, home):
+@pytest.mark.parametrize("option", [True, False])
+async def test_b6_unavailable_sensor_gives_the_screen_back(hass, home, option):
     hass.states.async_set("sensor.a", "10")
-    await home.set_up(sensor("sensor.a"), cloud_when_idle=True)
+    await home.set_up(sensor("sensor.a"), cloud_when_idle=option)
     await home.state("sensor.a", "unavailable")
     await home.wait(30)
     assert home.panel.channel == 1

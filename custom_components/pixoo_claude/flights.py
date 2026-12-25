@@ -55,6 +55,10 @@ SAME_AGAIN = 600.0
 """Seconds an aircraft must have been gone before it counts as a new pass."""
 REST = 120.0
 """Seconds from one takeover to the next, so a busy airport leaves room for pages."""
+LEAD = 30.0
+"""Seconds before an aircraft is overhead in which the radar shows it coming."""
+SHORTEST_LEAD = 5.0
+"""With less than this to go, the radar is not worth it."""
 LOCAL_KM = 60.0
 """An airport this near is the local one."""
 
@@ -199,6 +203,7 @@ class Passes:
     last_near: dict[str, float] = field(default_factory=dict)
     """Aircraft that had their turn, and when they were last overhead."""
     rest_until: float = float("-inf")
+    radar_rest_until: float = float("-inf")
 
 
 def _text(data: Mapping[str, Any], *keys: str) -> str:
@@ -409,6 +414,35 @@ class FlightSource:
         page = OverheadPage(self.title, track.flight, track.home, self._altitude_unit)
         return key, max(crossing.end, now + SHORTEST_PASS / 2), page
 
+    def coming(self, now: float) -> str | None:
+        """Return the next aircraft that will be overhead soon enough to announce."""
+        if now < max(self._passes.rest_until, self._passes.radar_rest_until):
+            return None
+        soon = [
+            (crossing.start, key)
+            for crossing, key, _ in self._expected(now)
+            if now + SHORTEST_LEAD <= crossing.start <= now + LEAD
+        ]
+        return min(soon, default=(0.0, None))[1]
+
+    def still_comes(self, key: str, now: float) -> bool:
+        """Return whether an aircraft on the radar is still on its way.
+
+        Each update moves the moment a little, which is no reason to leave.
+        """
+        return any(
+            key == other and crossing.start <= now + 2 * LEAD
+            for crossing, other, _ in self._expected(now)
+        )
+
+    def radar_shown(self, now: float) -> None:
+        """Do not announce another one for some time, also if this one turns away."""
+        self._passes.radar_rest_until = now + REST
+
+    def gave_way(self, key: str, now: float) -> None:
+        """Do not show this pass any more, because something else went first."""
+        self._passes.last_near[key] = now
+
     def overhead_page(self, key: str, before: OverheadPage) -> OverheadPage:
         """Return the page with the newest facts, or as it was when it left."""
         track = self._tracks.get(key)
@@ -429,6 +463,8 @@ class FlightSource:
             start = max(crossing.start, self._passes.rest_until)
             if now < start < crossing.end:
                 times.append(start)
+            if (lead := crossing.start - LEAD) > now:
+                times.append(lead)
         return min(times)
 
 

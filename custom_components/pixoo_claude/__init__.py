@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import logging
+from typing import Any
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util.hass_dict import HassKey
 
@@ -15,16 +19,49 @@ from .const import CHANNEL_CLOUD, CONF_IP_ADDRESS, DOMAIN
 from .controller import Clock, Controller
 from .director import Director
 from .drawing import page_drawer
+from .jobs import JobBook
 from .migration import migrate_1_1
 from .models import PixooConfigEntry, PixooData
 from .services import async_setup_services
 from .sources import Memory
 from .watch import async_watch
 
-PLATFORMS = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.IMAGE, Platform.LIGHT]
+PLATFORMS = [
+    Platform.BINARY_SENSOR,
+    Platform.BUTTON,
+    Platform.IMAGE,
+    Platform.LIGHT,
+    Platform.SENSOR,
+]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
+_LOGGER = logging.getLogger(__name__)
 _MEMORIES: HassKey[dict[str, Memory]] = HassKey(f"{DOMAIN}_memory")
+
+
+def _job_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
+    """Return the file with the jobs of a panel. It is written when one ends."""
+    return Store(hass, 1, f"{DOMAIN}.{entry_id}.jobs")
+
+
+async def _async_remember(hass: HomeAssistant, entry_id: str) -> Memory:
+    """Return what an earlier load left, or what is known from before the start."""
+    memories = hass.data[_MEMORIES]
+    if (memory := memories.get(entry_id)) is not None:
+        return memory
+    memory = memories[entry_id] = Memory()
+    store = _job_store(hass, entry_id)
+    book: JobBook = memory.keep("jobs", None, JobBook)
+    try:
+        book.saved = dict(await store.async_load() or {})
+    except Exception:
+        _LOGGER.exception("The jobs from before the start cannot be read")
+
+    def write(jobs: dict[str, Any]) -> None:
+        hass.async_create_task(store.async_save(jobs), f"{DOMAIN} jobs")
+
+    book.write = write
+    return memory
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -40,7 +77,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: PixooConfigEntry) -> boo
     The panel may be off or away. The worker keeps trying, so setup does not
     wait for it.
     """
-    memory = hass.data[_MEMORIES].setdefault(entry.entry_id, Memory())
+    memory = await _async_remember(hass, entry.entry_id)
     clock = Clock()
     client = PixooClient(async_get_clientsession(hass), entry.data[CONF_IP_ADDRESS])
 
@@ -57,6 +94,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: PixooConfigEntry) -> boo
         paused=memory.paused,
     )
     entry.runtime_data = PixooData(client, controller, director)
+    entry.async_on_unload(director.stop)
+    await director.async_start()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     async_watch(hass, entry, director, controller)
@@ -87,6 +126,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: PixooConfigEntry) -> bo
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Give the screen back when the integration is removed."""
     hass.data.get(_MEMORIES, {}).pop(entry.entry_id, None)
+    await _job_store(hass, entry.entry_id).async_remove()
     try:
         client = PixooClient(
             async_get_clientsession(hass),

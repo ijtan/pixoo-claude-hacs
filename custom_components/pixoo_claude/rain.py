@@ -79,6 +79,11 @@ LONGEST_GUESS = timedelta(hours=2)
 """How long the current weather stands in for hours the forecast leaves out."""
 FAR = timedelta(days=5)
 SHORTEST_CHART = 6
+SOON = HOUR
+"""Rain that starts within this time is about to start."""
+QUIET_AFTER_NEWS = 3 * 3600.0
+"""Seconds after which rain can be news again, so a forecast that changes its mind
+does not bring the page forward each time."""
 NIGHT_ENDS = 5
 """Before this hour people still call it tonight."""
 
@@ -142,6 +147,14 @@ class Forecast:
     pieces: tuple[Piece, ...]
     unit: str
     read_at: float
+
+
+@dataclass(slots=True)
+class News:
+    """Whether rain was about to start, and when that was last told."""
+
+    soon: bool | None = None
+    quiet_until: float = float("-inf")
 
 
 def forecast_kinds(state: State | None) -> list[str]:
@@ -299,6 +312,7 @@ class RainSource:
         self._known: dict[str, Forecast] = memory.keep(
             f"rain:{key}", self.entity_id, dict
         )
+        self._news = memory.keep(f"rain news:{key}", self.entity_id, News)
         self._due = float("-inf")
         self._reading = False
         self._failed = False
@@ -411,17 +425,45 @@ class RainSource:
         if known is None:
             return None
         moment = dt_util.utcnow()
-        pieces = [piece for piece in known.pieces if piece.end > moment]
+        pieces = self._pieces(known, moment)
         if not pieces:
             return None
         if known.kind != HOURLY:
             return self._day_page(known, pieces, moment)
-        if moment < pieces[0].start <= moment + LONGEST_GUESS:
+        return self._hour_page(known, pieces, moment)
+
+    def _pieces(self, known: Forecast, moment: datetime) -> list[Piece]:
+        """Return the forecast from this moment on."""
+        pieces = [piece for piece in known.pieces if piece.end > moment]
+        if (
+            known.kind == HOURLY
+            and pieces
+            and moment < pieces[0].start <= moment + LONGEST_GUESS
+        ):
             state = usable(self._state())
             condition = state.state.casefold() if state else ""
             before = Piece(moment, pieces[0].start, condition=condition)
             pieces = [before, *pieces]
-        return self._hour_page(known, pieces, moment)
+        return pieces
+
+    def is_news(self, now: float) -> bool:
+        """Return True once when rain is about to start.
+
+        Only a forecast by the hour can tell. Like all events, it does not count
+        when it was so from the start.
+        """
+        known = self._forecast(now)
+        if known is None or known.kind != HOURLY:
+            return False
+        moment = dt_util.utcnow()
+        wet = next((p for p in self._pieces(known, moment) if self._is_wet(p)), None)
+        soon = wet is not None and moment < wet.start <= moment + SOON
+        news, before = self._news, self._news.soon
+        news.soon = soon
+        if not soon or before is not False or now < news.quiet_until:
+            return False
+        news.quiet_until = now + QUIET_AFTER_NEWS
+        return True
 
     def _hour_page(
         self, known: Forecast, pieces: Sequence[Piece], moment: datetime
@@ -538,7 +580,11 @@ class RainSource:
             times += [
                 now + (turn - moment).total_seconds() + 0.05
                 for piece in known.pieces
-                for turn in (piece.start, piece.start - self._ahead * HOUR)
+                for turn in (
+                    piece.start,
+                    piece.start - SOON,
+                    piece.start - self._ahead * HOUR,
+                )
                 if turn > moment
             ]
         return min(times, default=None)

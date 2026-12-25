@@ -92,6 +92,7 @@ class Home:
 @pytest.fixture
 async def home(
     hass: HomeAssistant,
+    hass_storage: dict[str, Any],
     enable_custom_integrations: None,
     clock: FakeClock,
     panel: FakePanel,

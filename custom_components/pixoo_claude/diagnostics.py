@@ -7,6 +7,7 @@ from typing import Any
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
 
+from .conditions import without_towns
 from .const import (
     CONF_ALBUM,
     CONF_ALBUM_PARENT,
@@ -15,6 +16,7 @@ from .const import (
     CONF_KIND,
     CONF_LABEL,
     CONF_NAME,
+    CONF_ONLY_IF,
     KIND_RAIN,
 )
 from .models import PixooConfigEntry
@@ -40,6 +42,11 @@ async def async_get_config_entry_diagnostics(
         if subentry["data"].get(CONF_KIND) == KIND_RAIN:
             # Weather entities are often called after the town.
             subentry["data"] = async_redact_data(subentry["data"], {CONF_ENTITY_ID})
+        if CONF_ONLY_IF in subentry["data"]:
+            subentry["data"] = {
+                **subentry["data"],
+                CONF_ONLY_IF: without_towns(subentry["data"][CONF_ONLY_IF]),
+            }
     return {
         "entry": stored,
         "panel": data.controller.describe(),

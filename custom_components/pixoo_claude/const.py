@@ -88,6 +88,8 @@ CONF_TITLE: Final = "title"
 CONF_DWELL: Final = "dwell"
 CONF_HOW_OFTEN: Final = "how_often"
 CONF_EVERY_MINUTES: Final = "every_minutes"
+CONF_ONLY_IF: Final = "only_if"
+# The condition of a page until 2.2.0. Still followed until the page is saved again.
 CONF_SHOW_ENTITY: Final = "show_entity"
 CONF_SHOW_STATES: Final = "show_states"
 CONF_SENSORS: Final = "sensors"
@@ -112,6 +114,7 @@ CONF_LEAST_MM: Final = "least_mm"
 
 CONF_ALBUM: Final = "album"
 CONF_ALBUM_PARENT: Final = "album_parent"
+# Version 2.2.0 reads this instead of how often.
 CONF_PHOTOS_WHEN: Final = "photos_when"
 
 KIND_SENSORS: Final = "sensors"
@@ -130,11 +133,11 @@ DEFAULT_DONE_MINUTES: Final = 10
 DEFAULT_OVERHEAD_KM: Final = 1.0
 ALTITUDE_AUTO: Final = "auto"
 ALTITUDE_UNITS: Final = ("ft", "m")
-DEFAULT_AHEAD_HOURS: Final = 12
+DEFAULT_AHEAD_HOURS: Final = 3
 DEFAULT_LEAST_MM: Final = 0.3
 
 # Usage pages
-MILESTONES: Final = (50, 75, 90, 100)
+MILESTONES: Final = (50, 75, 90, 95, 100)
 USAGE_WARN: Final = 75
 WEEK_WORTH_SHOWING: Final = 50
 

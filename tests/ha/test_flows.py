@@ -3,6 +3,7 @@
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components.pixoo_claude.config_flow import _when_section
 from custom_components.pixoo_claude.const import DOMAIN
 from custom_components.pixoo_claude.pixelkit.model import Severity
 from homeassistant.config_entries import ConfigSubentryData
@@ -307,35 +308,65 @@ async def test_levels_follow_the_unit_into_the_form(hass, home, unit):
 
 
 async def test_sensor_page_flow(hass, home):
-    hass.states.async_set("input_boolean.x", "on")
     await home.set_up(sensor("sensor.a", key="A"), sensor("sensor.b", key="B"))
     flow = await add(hass, home.entry, "page")
     assert flow["type"] is FlowResultType.MENU
     flow = await step(hass, flow, {"next_step_id": "sensors"})
-    flow = await step(
-        hass,
-        flow,
-        {
-            "title": "Rack",
-            "sensors": ["B", "A"],
-            "when": {"dwell": 20, "show_entity": "input_boolean.x"},
-        },
+    result = await step(
+        hass, flow, {"title": "Rack", "sensors": ["B", "A"], "when": {"dwell": 20}}
     )
-    assert flow["step_id"] == "states"
-    assert flow["description_placeholders"]["condition"] == "x"
-    bad = await step(hass, flow, {"show_states": []})
-    assert bad["errors"] == {"show_states": "pick_state"}
-    result = await step(hass, flow, {"show_states": ["on"]})
     assert result["title"] == "Rack"
     assert result["data"] == {
         "kind": "sensors",
         "sensors": ["B", "A"],
         "layout": "auto",
+        "how_often": "round",
         "dwell": 20,
-        "show_entity": "input_boolean.x",
-        "show_states": ["on"],
     }
     await hass.async_block_till_done()
+
+
+async def test_minutes_are_asked_only_when_they_count(hass, home):
+    await home.set_up(sensor("sensor.a", key="A"))
+    form = {"title": "Rack", "sensors": ["A"]}
+    flow = await add(hass, home.entry, "page")
+    flow = await step(hass, flow, {"next_step_id": "sensors"})
+    (minutes,) = [
+        key
+        for key in flow["data_schema"].schema["when"].schema.schema
+        if key == "every_minutes"
+    ]
+    assert minutes.visible == {"field": "how_often", "value": "minutes"}
+    when = {"how_often": "main", "every_minutes": 5}
+    result = await step(hass, flow, {**form, "when": when})
+    assert result["data"]["how_often"] == "main"
+    assert "every_minutes" not in result["data"]
+    await hass.async_block_till_done()
+    flow = await add(hass, home.entry, "page")
+    flow = await step(hass, flow, {"next_step_id": "sensors"})
+    when = {"how_often": "minutes", "every_minutes": 5}
+    result = await step(hass, flow, {**form, "when": when})
+    assert result["data"]["every_minutes"] == 5
+    await hass.async_block_till_done()
+
+
+@pytest.mark.parametrize(
+    ("kind", "offered", "chosen"),
+    [
+        ("sensors", ["main", "round", "minutes", "events"], "round"),
+        ("job", ["main", "round", "minutes", "events"], "round"),
+        ("usage", ["main", "round", "minutes", "events"], "round"),
+        ("flights", ["round", "minutes", "events"], "events"),
+        ("rain", ["round", "minutes", "events"], "round"),
+        ("photos", ["main", "round", "minutes", "idle"], "round"),
+        ("a new kind", ["main", "round", "minutes"], "round"),
+    ],
+)
+def test_each_kind_offers_what_makes_sense(kind, offered, chosen):
+    fields = _when_section(kind).schema.schema
+    (marker,) = [key for key in fields if key == "how_often"]
+    assert fields[marker].config["options"] == offered
+    assert marker.default() == chosen
 
 
 async def test_sensor_page_errors(hass, home):

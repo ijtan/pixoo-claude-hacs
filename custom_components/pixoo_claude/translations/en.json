@@ -44,7 +44,7 @@
           "invert": "Show what is left instead of what is used",
           "page_seconds": "Seconds per page",
           "bars_per_page": "Sensors per automatic page",
-          "cloud_when_idle": "Divoom channel when nothing is going on"
+          "cloud_when_idle": "Hide usage pages that are not used"
         },
         "data_description": {
           "claude_enabled": "Appears by itself when the Claude Usage integration is installed.",
@@ -53,24 +53,24 @@
           "invert": "Colours still follow what is used, so a nearly empty bar is red.",
           "page_seconds": "A page can have its own time.",
           "bars_per_page": "Sensors that you did not put on a page share automatic pages.",
-          "cloud_when_idle": "Hides unused Claude and Codex pages. When no page is left, the panel shows its own Divoom channel until there is something to show."
+          "cloud_when_idle": "Claude, Codex and your own usage pages are hidden while nothing of their limits is used. When no page is left, the panel shows its own Divoom channel."
         },
         "sections": {
           "alerts": {
             "name": "Alerts",
             "data": {
-              "alert_priority": "Critical sensors take over the panel",
+              "alert_priority": "Sensors come in front when a value turns amber or red",
               "alert_seconds": "Take over for",
-              "alert_cooldown": "Same sensor again after",
-              "highlights": "Highlight usage at 50, 75, 90 and 100 %",
-              "flash_threshold": "Usage is critical from"
+              "alert_cooldown": "Repeat every",
+              "highlights": "Usage comes in front at 50, 75, 90, 95 and 100 %",
+              "flash_threshold": "Usage is red from"
             },
             "data_description": {
-              "alert_priority": "Once per alert. After that the page stays in the rotation, in red.",
-              "alert_seconds": "After this the pages take turns again.",
-              "alert_cooldown": "A sensor that keeps crossing its level takes over at most this often. The page still turns red at once.",
+              "alert_priority": "A critical value takes over the panel. A value that turns amber shows its page once, at most every 10 minutes.",
+              "alert_seconds": "How long a critical value stays in front. Then the pages take turns again.",
+              "alert_cooldown": "While a value stays critical, it takes over again after this time. 0 means only once, until it was good.",
               "highlights": "Shows the usage page once when a level is passed.",
-              "flash_threshold": "From here a usage bar is red. It is amber from 75 %."
+              "flash_threshold": "From here a usage bar is red. It is amber from 75 %. A usage limit is never critical, so it does not take over again and again."
             }
           },
           "look": {
@@ -227,12 +227,16 @@
             "when": {
               "name": "When and how long",
               "data": {
+                "how_often": "How often",
+                "every_minutes": "Minutes",
                 "dwell": "Seconds on screen",
-                "show_entity": "Only show when this entity"
+                "only_if": "Only show if"
               },
               "data_description": {
+                "how_often": "Every other turn makes it the main page while it has something to show. It also comes in front when a value turns amber or red.",
+                "every_minutes": "The page gets the next free turn when it was not shown for this long.",
                 "dwell": "Leave empty to use the time set for all pages.",
-                "show_entity": "The page is hidden unless this entity is in a state you choose in the next step. Leave empty to always show the page."
+                "only_if": "Leave empty to always show the page. With conditions, it is hidden unless all of them are met, for example at some hours or while somebody is home. A critical value is shown anyway."
               }
             }
           }
@@ -309,12 +313,16 @@
             "when": {
               "name": "When and how long",
               "data": {
+                "how_often": "How often",
+                "every_minutes": "Minutes",
                 "dwell": "Seconds on screen",
-                "show_entity": "Only show when this entity"
+                "only_if": "Only show if"
               },
               "data_description": {
+                "how_often": "Every other turn makes it the main page while it has something to show. It also comes in front when 50, 75, 90, 95 or 100 % is passed.",
+                "every_minutes": "The page gets the next free turn when it was not shown for this long.",
                 "dwell": "Leave empty to use the time set for all pages.",
-                "show_entity": "The page is hidden unless this entity is in a state you choose in the next step. Leave empty to always show the page."
+                "only_if": "Leave empty to always show the page. With conditions, it is hidden unless all of them are met, for example at some hours or while somebody is home."
               }
             }
           }
@@ -355,19 +363,23 @@
             "when": {
               "name": "When and how long",
               "data": {
+                "how_often": "How often",
+                "every_minutes": "Minutes",
                 "dwell": "Seconds on screen",
-                "show_entity": "Only show when this entity"
+                "only_if": "Only show if"
               },
               "data_description": {
+                "how_often": "Every other turn makes it the main page while it has something to show. It also comes in front when the job ends, and then has normal turns for a while.",
+                "every_minutes": "The page gets the next free turn when it was not shown for this long.",
                 "dwell": "Leave empty to use the time set for all pages.",
-                "show_entity": "The page is hidden unless this entity is in a state you choose in the next step. Leave empty to always show the page."
+                "only_if": "Leave empty to always show the page. With conditions, it is hidden unless all of them are met, for example at some hours or while somebody is home. A critical value is shown anyway."
               }
             }
           }
         },
         "flights": {
           "title": "Flights page",
-          "description": "Shows a radar while aircraft are near. When one flies over, it takes over the panel for a moment.",
+          "description": "Shows the radar shortly before an aircraft flies over you, and then the aircraft. You can also give the radar turns of its own.",
           "data": {
             "title": "Title",
             "entity_id": "Flightradar24 sensor",
@@ -379,19 +391,23 @@
             "title": "For the Show page action. It is not drawn.",
             "entity_id": "Current in area, from the Flightradar24 integration. Pick the one with the widest area. A small area sees an aircraft too late.",
             "radar_range": "From your home to the edge of the radar. Leave empty to use the whole area of the sensor.",
-            "overhead_distance": "An aircraft that passes this close, measured along the ground, is shown once while it is there. Enter 0 to never show it.",
+            "overhead_distance": "An aircraft that passes this close, measured along the ground, is shown once while it is there. The radar shows it coming 30 seconds before. Enter 0 to switch this off.",
             "altitude_unit": "For the aircraft overhead. Automatic follows the unit system of Home Assistant: metres with kilometres, feet with miles."
           },
           "sections": {
             "when": {
               "name": "When and how long",
               "data": {
+                "how_often": "How often",
+                "every_minutes": "Minutes",
                 "dwell": "Seconds on screen",
-                "show_entity": "Only show when this entity"
+                "only_if": "Only show if"
               },
               "data_description": {
+                "how_often": "This is for the radar. An aircraft that will fly over you comes in front, whatever you choose here.",
+                "every_minutes": "The page gets the next free turn when it was not shown for this long.",
                 "dwell": "For the radar. Leave empty to use the time set for all pages.",
-                "show_entity": "The radar and aircraft overhead are hidden unless this entity is in a state you choose in the next step. Leave empty to always show them."
+                "only_if": "Leave empty to always show the page. With conditions, it is hidden unless all of them are met, for example at some hours or while somebody is home. This counts for the radar and for aircraft overhead."
               }
             }
           }
@@ -408,19 +424,23 @@
           "data_description": {
             "title": "For the Show page action. It is not drawn.",
             "entity_id": "Any weather entity. One with an hourly forecast can tell the time. With a daily forecast the page can only tell the day.",
-            "ahead_hours": "The page appears when rain starts within this time. The chart covers it too.",
+            "ahead_hours": "Rain is near when it starts within this time. Then the page has its turns. The chart shows at least 6 hours.",
             "least_rain": "In one hour. The default leaves out drizzle. If the forecast has no amounts, a chance of 50 % counts."
           },
           "sections": {
             "when": {
               "name": "When and how long",
               "data": {
+                "how_often": "How often",
+                "every_minutes": "Minutes",
                 "dwell": "Seconds on screen",
-                "show_entity": "Only show when this entity"
+                "only_if": "Only show if"
               },
               "data_description": {
+                "how_often": "It also comes in front within the hour before rain starts.",
+                "every_minutes": "The page gets the next free turn when it was not shown for this long.",
                 "dwell": "Leave empty to use the time set for all pages.",
-                "show_entity": "The page is hidden unless this entity is in a state you choose in the next step. Leave empty to show it whenever rain is near."
+                "only_if": "Leave empty to always show the page. With conditions, it is hidden unless all of them are met, for example at some hours or while somebody is home."
               }
             }
           }
@@ -430,38 +450,38 @@
           "description": "Shows one photo at a time, cut to a square. Everybody who can see the panel sees them, so an album made for it is a good idea.",
           "data": {
             "title": "Title",
-            "album": "Album or folder",
-            "photos_when": "Show photos"
+            "album": "Album or folder"
           },
           "data_description": {
             "title": "For the Show page action. It is not drawn.",
-            "album": "Open an album of Immich, or a folder of your media, until you see the photos. Then choose it. Folders inside it are not used.",
-            "photos_when": "If other pages always have something to show, photos only appear in turn with them."
+            "album": "Open an album of Immich, or a folder of your media, until you see the photos. Then choose it. Folders inside it are not used."
           },
           "sections": {
             "when": {
               "name": "When and how long",
               "data": {
+                "how_often": "How often",
+                "every_minutes": "Minutes",
                 "dwell": "Seconds on screen",
-                "show_entity": "Only show when this entity"
+                "only_if": "Only show if"
               },
               "data_description": {
+                "how_often": "Usage pages and sensors nearly always have something to show. If you choose only when no other page has, you may never see a photo.",
+                "every_minutes": "The page gets the next free turn when it was not shown for this long.",
                 "dwell": "For each photo. Leave empty to use the time set for all pages.",
-                "show_entity": "The page is hidden unless this entity is in a state you choose in the next step. Leave empty to always show the page."
+                "only_if": "Leave empty to always show the page. With conditions, it is hidden unless all of them are met, for example at some hours or while somebody is home."
               }
             }
           }
         },
         "states": {
           "title": "Which states count",
-          "description": "Choose at least one state for each entity. If a device is off now, its states may be missing from the list. Type them instead, for example running.",
+          "description": "Choose at least one state. If the device is off now, its states may be missing from the list. Type them instead, for example running.",
           "data": {
-            "active_states": "The job runs while {job} is",
-            "show_states": "Show the page while {condition} is"
+            "active_states": "The job runs while {job} is"
           },
           "data_description": {
-            "active_states": "The page appears in these states.",
-            "show_states": "In any other state the page is hidden."
+            "active_states": "The page appears in these states."
           }
         }
       },
@@ -475,7 +495,9 @@
         "no_forecast": "This entity has no forecast. Pick another one.",
         "no_pictures": "There are no photos right here. Open an album or folder until you see the photos, then choose it. Videos, HEIC files in your own folders and image entities do not count.",
         "album_away": "This album cannot be read now. Check that its server is running and that you can open the album under Media.",
-        "photos_away": "The album opens, but its photos do not load. Home Assistant fetches them through its own address. Check the local address under Settings > System > Network. If it starts with https, its certificate must be valid for that address."
+        "photos_away": "The album opens, but its photos do not load. Home Assistant fetches them through its own address. Check the local address under Settings > System > Network. If it starts with https, its certificate must be valid for that address.",
+        "condition_fault": "Only show if cannot be used: {problem}",
+        "condition_trigger": "The condition Triggered by only works in an automation. Remove it from Only show if. To show a page when something happens, use an automation with the action Show page."
       },
       "abort": {
         "no_sensors": "Add a sensor first, then put it on a page.",
@@ -505,6 +527,31 @@
       "screen": {
         "name": "Screen"
       }
+    },
+    "sensor": {
+      "page": {
+        "name": "Page",
+        "state_attributes": {
+          "reason": {
+            "name": "Reason",
+            "state": {
+              "turn": "Its turn",
+              "main": "Its turn, as a main page",
+              "minutes": "Not shown for some minutes",
+              "idle": "No other page has something to show",
+              "show_page": "Show page action",
+              "radar": "An aircraft is coming",
+              "overhead": "An aircraft is overhead",
+              "message": "Show message action",
+              "amber": "A value turned amber",
+              "usage": "A usage level was passed",
+              "finished": "The job ended",
+              "rain": "Rain is about to start",
+              "critical": "A value is critical"
+            }
+          }
+        }
+      }
     }
   },
   "exceptions": {
@@ -533,12 +580,20 @@
     "album_missing": {
       "title": "The photos of {title} on {panel} cannot be found",
       "description": "Home Assistant cannot find or open the album or folder that {title} shows on {panel}, or its photos did not load for a day. It may have been deleted, moved or renamed.\n\nIf you can open the album under Media, check the local address of Home Assistant under Settings > System > Network. Otherwise open the integration, choose {title} and pick another album, or delete the page there. This message goes away by itself when the photos are back."
+    },
+    "condition_entity": {
+      "title": "{title} on {panel} is hidden, because an entity does not exist",
+      "description": "Only show if of {title} on {panel} uses `{entity_id}`, which Home Assistant does not know. So nobody can tell whether the page should be shown, and it stays hidden.\n\nOpen the integration, choose {title} and change the condition. This message goes away by itself when the entity is back."
+    },
+    "condition_fault": {
+      "title": "{title} on {panel} is hidden, because its condition has a fault",
+      "description": "Only show if of {title} on {panel} cannot be used: {problem}\n\nThe page stays hidden until this is solved. Open the integration, choose {title} and change the condition."
     }
   },
   "services": {
     "show_message": {
       "name": "Show message",
-      "description": "Shows a message for a while, then returns to the pages.",
+      "description": "Shows a message once, in front of the pages. Messages wait for each other. One with the same title takes the place of the older one.",
       "fields": {
         "title": {
           "name": "Title",
@@ -554,7 +609,7 @@
         },
         "severity": {
           "name": "Severity",
-          "description": "Sets the colour."
+          "description": "Sets the colour. A critical message goes before everything else."
         },
         "duration": {
           "name": "Duration",
@@ -568,7 +623,7 @@
     },
     "next_page": {
       "name": "Next page",
-      "description": "Turns the page, or closes a message.",
+      "description": "Closes what is in front, or turns the page. Does nothing in the first 5 seconds of a critical alert.",
       "fields": {
         "config_entry_id": {
           "name": "Panel",
@@ -578,7 +633,7 @@
     },
     "show_page": {
       "name": "Show page",
-      "description": "Shows one page now, even if it is hidden.",
+      "description": "Shows one page instead of the others for a while, even if it is hidden. Alerts, messages and aircraft still come in front of it.",
       "fields": {
         "page": {
           "name": "Page",
@@ -719,10 +774,13 @@
         "critical": "Critical"
       }
     },
-    "photos_when": {
+    "how_often": {
       "options": {
-        "in_turn": "In turn with the other pages",
-        "when_idle": "Only when no other page has something to show"
+        "main": "Every other turn",
+        "round": "Every round",
+        "minutes": "Every ... minutes",
+        "events": "Only when something happens",
+        "idle": "Only when no other page has something to show"
       }
     }
   }

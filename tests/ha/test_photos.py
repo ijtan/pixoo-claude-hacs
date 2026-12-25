@@ -764,8 +764,7 @@ async def test_adding_a_page(hass, home, gallery):
         {
             "title": " Album ",
             "album": choice(ALBUM, ROOT, ALBUMS),
-            "photos_when": "when_idle",
-            "when": {"dwell": 30},
+            "when": {"dwell": 30, "how_often": "idle"},
         },
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -774,7 +773,8 @@ async def test_adding_a_page(hass, home, gallery):
         "kind": "photos",
         "album": choice(ALBUM, ROOT, ALBUMS),
         "album_parent": ALBUMS,
-        "photos_when": "when_idle",
+        "how_often": "idle",
+        "photos_when": "when_idle",  # for a downgrade
         "dwell": 30,
     }
     await hass.async_block_till_done()
@@ -801,7 +801,6 @@ async def test_errors_can_be_corrected(hass, home, gallery, media_id, away, erro
     filled = {
         "title": "Photos",
         "album": choice(media_id),
-        "photos_when": "in_turn",
         "when": {},
     }
     flow = await step(hass, flow, filled)
@@ -823,7 +822,6 @@ async def test_an_album_whose_photos_do_not_arrive(hass, home, gallery, trouble)
     filled = {
         "title": "Photos",
         "album": choice(),
-        "photos_when": "in_turn",
         "when": {},
     }
     real, files = gallery.get, gallery.files
@@ -887,7 +885,6 @@ async def test_changing_a_page_while_the_server_is_away(hass, home, gallery):
         {
             "title": "Photos",
             "album": dict(subentry.data["album"]),
-            "photos_when": "in_turn",
             "when": {"dwell": 60},
         },
     )

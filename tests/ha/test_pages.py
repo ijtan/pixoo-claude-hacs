@@ -74,7 +74,8 @@ def codex_entity(hass, key, state=None, *, uid=None):
 )
 async def test_any_state_becomes_a_reading(hass, home, state, attributes, expected):
     hass.states.async_set("sensor.a", state, attributes)
-    await home.set_up(sensor("sensor.a"))
+    hass.states.async_set("sensor.b", "1")
+    await home.set_up(sensor("sensor.a"), sensor("sensor.b"))
     reading = home.page.readings[0]
     for key, value in expected.items():
         assert getattr(reading, key) == value, key
@@ -201,7 +202,7 @@ async def test_alert_that_clears_soon_leaves_soon(hass, home, spike):
     await home.wait(spike)
     assert home.page.readings[0].label == "sensor.c"
     hass.states.async_set("sensor.c", "10")
-    await home.wait(12 - spike)
+    await home.wait(10 - spike)
     assert home.page.readings[0].label == "sensor.a"
 
 
@@ -278,31 +279,35 @@ async def test_flapping_sensor_does_not_own_the_panel(hass, home):
     assert len(home.panel.uploads) - count < 600
 
 
-async def test_alert_that_stays_takes_over_after_the_rest(hass, home):
+async def test_alert_that_comes_back_and_stays_takes_over_soon(hass, home):
+    """It was good for a moment, so it takes over once it lasted a minute."""
     hass.states.async_set("sensor.a", "10")
     await home.set_up(sensor("sensor.a", critical=60), alert_cooldown=2)
     start = home.clock.now()
     await home.state("sensor.a", 80)
     await home.state("sensor.a", 10)
     await home.state("sensor.a", 80)
-    await home.wait(300)
+    await home.wait(110)
     moments = [moment - start for moment, _ in takeovers(home, start)]
     assert len(moments) == 2
-    assert 120 <= moments[1] <= 130
+    assert 72 <= moments[1] <= 74
 
 
-async def test_second_alert_on_a_page_starts_its_time_again(hass, home):
+async def test_one_takeover_counts_for_the_whole_page(hass, home):
     for name in "ab":
         hass.states.async_set(f"sensor.{name}", "10")
     await home.set_up(sensor("sensor.a", critical=60), sensor("sensor.b", critical=60))
     await home.state("sensor.a", 80)
-    await home.wait(40)
+    await home.wait(35)
     await home.state("sensor.b", 80)
-    await home.state("sensor.b", 10)
-    await home.wait(40)
-    assert home.page.highlight, "a is still critical"
-    await home.wait(20)
-    assert not home.page.highlight, "and there is no second turn behind it"
+    await home.wait(10)
+    assert home.page.highlight
+    await home.wait(10)
+    assert not home.page.highlight, "b does not make it longer"
+    await home.wait(500)
+    assert len(takeovers(home, 0)) == 1, "nor does it take over by itself"
+    await home.wait(60)
+    assert len(takeovers(home, 0)) == 2, "ten minutes after the first, for both"
 
 
 @pytest.mark.parametrize("stored", [{}, {"level_unit": "W"}])
@@ -358,7 +363,7 @@ def test_units_that_do_not_convert(old, new, device_class):
     assert converter(old, new, device_class) is None
 
 
-async def test_warning_does_not_take_over(hass, home):
+async def test_a_value_that_turns_amber_comes_in_front_once(hass, home):
     for name in "ab":
         hass.states.async_set(f"sensor.{name}", "10")
     await home.set_up(
@@ -366,15 +371,19 @@ async def test_warning_does_not_take_over(hass, home):
     )
     start = home.clock.now()
     await home.state("sensor.b", 60)
-    await home.wait(30)
-    shown = home.seen_since(start)
-    assert not any(p.highlight for p in shown)
-    assert Severity.WARN in {p.readings[0].severity for p in shown}
+    assert home.page.highlight
+    assert home.page.readings[0].severity is Severity.WARN
+    await home.wait(4)
+    assert not home.page.highlight, "for its normal time"
+    await home.wait(1200)
+    assert len(takeovers(home, start)) == 1, "it stays amber, which is no news"
 
 
 async def test_takeover_can_be_switched_off(hass, home):
     hass.states.async_set("sensor.a", "10")
-    await home.set_up(sensor("sensor.a", critical=50), alert_priority=False)
+    await home.set_up(sensor("sensor.a", warn=40, critical=50), alert_priority=False)
+    await home.state("sensor.a", 45)
+    assert not home.page.highlight
     await home.state("sensor.a", 60)
     assert not home.page.highlight
     assert home.page.readings[0].severity is Severity.CRITICAL
@@ -483,6 +492,7 @@ async def test_milestones_highlight_once(hass, home):
     assert await highlights(75) == 1
     assert await highlights(74) == 0
     assert await highlights(76) == 0
+    assert await highlights(90) == 1
     assert await highlights(95) == 1
     assert await highlights(100) == 1
     assert await highlights(2) == 0
@@ -806,6 +816,7 @@ async def test_page_dots_are_a_choice(hass, home, monkeypatch, options):
 
     original = Painter.__call__
     monkeypatch.setattr(Painter, "__call__", paint)
+    hass.states.async_set("sensor.a", "1")
     await home.set_up(sensor("sensor.a"), **options)
     assert {style.show_dots for style in styles} == {bool(options)}
 

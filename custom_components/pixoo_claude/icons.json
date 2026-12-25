@@ -17,6 +17,11 @@
           "off": "mdi:television-off"
         }
       }
+    },
+    "sensor": {
+      "page": {
+        "default": "mdi:page-layout-body"
+      }
     }
   },
   "services": {

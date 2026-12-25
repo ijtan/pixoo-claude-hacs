@@ -25,7 +25,8 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.helpers.start import async_at_started
 
-from .const import CONF_ENTITY_ID, CONF_METERS, DOMAIN
+from . import conditions
+from .const import CONF_ENTITY_ID, CONF_METERS, CONF_ONLY_IF, DOMAIN
 from .controller import Controller
 from .director import Director, automatic_accounts
 from .models import PixooConfigEntry
@@ -38,7 +39,7 @@ MISSING_AFTER = 120
 
 
 def configured_entities(subentry: ConfigSubentry) -> set[str]:
-    """Return the entities a subentry refers to."""
+    """Return the entities a subentry refers to, without those in its condition."""
     data = subentry.data
     found = {
         value
@@ -54,11 +55,20 @@ def configured_entities(subentry: ConfigSubentry) -> set[str]:
     return {value for value in found if isinstance(value, str) and value}
 
 
+def named_entities(subentry: ConfigSubentry) -> set[str]:
+    """Return all entities whose new name has to be followed."""
+    return configured_entities(subentry) | conditions.named_entities(
+        subentry.data.get(CONF_ONLY_IF)
+    )
+
+
 def renamed(data: Any, old: str, new: str) -> Any:
     """Return subentry data with one entity id replaced."""
     if isinstance(data, dict):
         return {
-            key: new
+            key: conditions.renamed(value, old, new)
+            if key == CONF_ONLY_IF
+            else new
             if value == old and (key == CONF_ENTITY_ID or key.endswith("_entity"))
             else renamed(value, old, new)
             for key, value in data.items()
@@ -91,7 +101,7 @@ def async_watch(
         ):
             checker.async_check_soon()
 
-    director.on_missing_album(checker.async_check_soon)
+    director.on_problem(checker.async_check_soon)
     if director.entity_ids:
         entry.async_on_unload(
             async_track_state_change_event(hass, director.entity_ids, state_changed)
@@ -104,7 +114,7 @@ def async_watch(
             return
         old, new = data["changes"]["entity_id"], data["entity_id"]
         for subentry in list(entry.subentries.values()):
-            if old in configured_entities(subentry):
+            if old in named_entities(subentry):
                 hass.config_entries.async_update_subentry(
                     entry, subentry, data=renamed(dict(subentry.data), old, new)
                 )
@@ -112,7 +122,7 @@ def async_watch(
     if configured := {
         entity_id
         for subentry in entry.subentries.values()
-        for entity_id in configured_entities(subentry)
+        for entity_id in named_entities(subentry)
     }:
         entry.async_on_unload(
             async_track_entity_registry_updated_event(hass, configured, entity_renamed)
@@ -152,7 +162,7 @@ def async_watch(
 
 
 class _Repairs:
-    """Reports entities and albums that do not exist, and levels in an old unit."""
+    """Reports what the user has to look at, such as an entity that does not exist."""
 
     def __init__(
         self, hass: HomeAssistant, entry: PixooConfigEntry, director: Director
@@ -176,6 +186,10 @@ class _Repairs:
         self._started = True
         self._async_clear_solved()
         self.async_check_soon()
+        # A condition may need an integration that starts after this one.
+        self._entry.async_create_task(
+            self._hass, self._director.async_start(), "pixoo_claude conditions"
+        )
 
     @callback
     def async_check_soon(self) -> None:
@@ -209,6 +223,22 @@ class _Repairs:
                         "old": old or "-",
                         "new": new or "-",
                     },
+                )
+        broken = self._director.condition_problems()
+        for subentry_id, (missing, problem) in broken.items():
+            if (stored := self._entry.subentries.get(subentry_id)) is None:
+                continue
+            for entity_id in missing:
+                found[f"{start}_missing_{subentry_id}_{entity_id}"] = (
+                    subentry_id,
+                    "condition_entity",
+                    {"entity_id": entity_id, "title": stored.title},
+                )
+            if not missing:
+                found[f"{start}_condition_{subentry_id}"] = (
+                    subentry_id,
+                    "condition_fault",
+                    {"title": stored.title, "problem": problem},
                 )
         for subentry_id in self._director.missing_albums():
             if (stored := self._entry.subentries.get(subentry_id)) is not None:

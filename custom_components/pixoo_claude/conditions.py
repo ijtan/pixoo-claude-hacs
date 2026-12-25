@@ -1,0 +1,227 @@
+"""The condition of a page: Home Assistant's own, as in an automation."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Mapping
+from copy import deepcopy
+from datetime import datetime, timedelta
+import re
+from typing import Any
+
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, State, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.condition import (
+    async_extract_entities,
+    async_from_config,
+    async_validate_conditions_config,
+)
+from homeassistant.helpers.condition.models import ConditionChecker
+from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.selector import ConditionSelector
+
+from .const import CONF_SHOW_ENTITY, CONF_SHOW_STATES
+
+LOOK_EVERY = timedelta(seconds=1)
+"""Only for conditions that change without a new state, such as a time."""
+
+_ENTITY_ID = re.compile(r"(?<![\w.])[a-z0-9_]+\.[a-z0-9_]+(?![\w.])")
+
+
+class TriggerConditionError(HomeAssistantError):
+    """The condition "Triggered by" has no meaning on a page."""
+
+
+class RawConditionSelector(ConditionSelector):
+    """Checks conditions, and returns them as they were written.
+
+    The original returns templates and durations as objects, which cannot be
+    stored in a config entry.
+    """
+
+    def __call__(self, data: Any) -> Any:
+        """Validate the conditions."""
+        super().__call__(deepcopy(data))
+        return data
+
+
+def _strings(data: Any) -> Iterable[str]:
+    if isinstance(data, str):
+        yield data
+    elif isinstance(data, Mapping):
+        for value in data.values():
+            yield from _strings(value)
+    elif isinstance(data, list | tuple):
+        for value in data:
+            yield from _strings(value)
+
+
+def _has_trigger(data: Any) -> bool:
+    if isinstance(data, Mapping):
+        return data.get("condition") == "trigger" or any(
+            _has_trigger(value) for value in data.values()
+        )
+    return isinstance(data, list | tuple) and any(map(_has_trigger, data))
+
+
+def named_entities(conditions: Any) -> set[str]:
+    """Return everything that looks like an entity id, also inside templates."""
+    return {
+        found for text in _strings(conditions) for found in _ENTITY_ID.findall(text)
+    }
+
+
+def _with_entities(conditions: Any, change: Callable[[str], str]) -> Any:
+    """Return the conditions with each entity id changed, also inside templates."""
+    if isinstance(conditions, str):
+        return _ENTITY_ID.sub(lambda found: change(found[0]), conditions)
+    if isinstance(conditions, Mapping):
+        return {key: _with_entities(it, change) for key, it in conditions.items()}
+    if isinstance(conditions, list | tuple):
+        return [_with_entities(it, change) for it in conditions]
+    return conditions
+
+
+def renamed(conditions: Any, old: str, new: str) -> Any:
+    """Return the conditions with one entity id replaced."""
+    return _with_entities(conditions, lambda known: new if known == old else known)
+
+
+def without_towns(conditions: Any) -> Any:
+    """Return the conditions for diagnostics. Weather is often named after a town."""
+    return _with_entities(
+        conditions,
+        lambda known: "weather.**" if known.startswith("weather.") else known,
+    )
+
+
+def from_old_settings(
+    data: Mapping[str, Any], state: State | None
+) -> list[dict[str, Any]]:
+    """Return the condition of a page from before 2.3.0 for the editor.
+
+    It did not look at capitals, and Home Assistant does. So every spelling that
+    the entity may use is in it.
+    """
+    entity_id = data.get(CONF_SHOW_ENTITY)
+    states = [str(word) for word in data.get(CONF_SHOW_STATES) or ()]
+    if not entity_id or not states:
+        return []
+    known = [state.state, *state.attributes.get("options", ())] if state else []
+    words = {word.casefold() for word in states}
+    spellings = dict.fromkeys(
+        [
+            *(spelling for word in states for spelling in (word, word.lower())),
+            *(str(word) for word in known if str(word).casefold() in words),
+        ]
+    )
+    return [
+        {"condition": "state", "entity_id": entity_id, "state": [*spellings]},
+    ]
+
+
+async def async_validate(hass: HomeAssistant, conditions: Any) -> list[Any]:
+    """Return conditions that can be used. Raises when they cannot."""
+    if _has_trigger(conditions):
+        raise TriggerConditionError("Triggered by only works in an automation")
+    checked = ConditionSelector()(deepcopy(conditions))
+    return await async_validate_conditions_config(hass, checked)
+
+
+def problem_text(error: Exception) -> str:
+    """Return what is wrong in one line. The last one is the most exact."""
+    lines = str(error).strip().splitlines()
+    return lines[-1].strip() if lines else type(error).__name__
+
+
+class PageCondition:
+    """Follows the conditions of one page. Until it knows better, they are not met."""
+
+    def __init__(
+        self, hass: HomeAssistant, conditions: Any, changed: Callable[[], None]
+    ) -> None:
+        """Take the conditions as they were stored."""
+        self._hass = hass
+        self._stored = conditions
+        self._changed = changed
+        self._checkers: list[ConditionChecker] = []
+        self._stop: list[CALLBACK_TYPE] = []
+        self._ready = False
+        self.entity_ids: frozenset[str] = frozenset()
+        self.met = False
+        self.problem = "Not looked at yet"
+        """Why nobody can tell whether it is met, or nothing."""
+
+    async def async_start(self) -> None:
+        """Begin to follow them. After a fault this can be tried again."""
+        if self._ready:
+            return
+        try:
+            valid = await async_validate(self._hass, self._stored)
+            self.entity_ids = frozenset(
+                entity_id
+                for item in valid
+                for entity_id in async_extract_entities(item)
+            )
+            for item in valid:
+                checker = await async_from_config(self._hass, item)
+                self._checkers.append(checker)
+                self._stop.append(await checker.async_track_changes(self._look_again))
+        except Exception as err:
+            # Whatever it is, the other pages go on.
+            self.stop()
+            self.problem = problem_text(err)
+            return
+        self._ready = True
+        if any(checker.needs_polling for checker in self._checkers):
+            self._stop.append(
+                async_track_time_interval(
+                    self._hass, self._look_again, LOOK_EVERY, cancel_on_shutdown=True
+                )
+            )
+        self.look()
+
+    @callback
+    def stop(self) -> None:
+        """Let go of everything."""
+        self._ready = False
+        self.met = False
+        for stop in self._stop:
+            stop()
+        for checker in self._checkers:
+            checker.async_unload()
+        self._stop, self._checkers = [], []
+
+    @property
+    def missing(self) -> list[str]:
+        """Return the entities that do not exist."""
+        return sorted(
+            entity_id
+            for entity_id in self.entity_ids
+            if self._hass.states.get(entity_id) is None
+        )
+
+    @callback
+    def _look_again(self, _now: datetime | None = None) -> None:
+        before = self.met, self.problem
+        self.look()
+        if (self.met, self.problem) != before:
+            self._changed()
+
+    @callback
+    def look(self) -> None:
+        """Find out whether they are met now."""
+        if not self._ready:
+            return
+        if missing := self.missing:
+            # Some conditions would call this "not met", and "not" the opposite.
+            self.met, self.problem = False, f"{missing[0]} does not exist"
+            return
+        met, problem = True, ""
+        for checker in self._checkers:
+            try:
+                if checker.async_check() is False:
+                    met, problem = False, ""
+                    break
+            except Exception as err:
+                met, problem = False, problem_text(err)
+        self.met, self.problem = met, problem

@@ -17,27 +17,28 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class Slot:
-    """One page, ready to be drawn, and how long it stays."""
+    """One page, ready to be drawn."""
 
     key: str
     page: Page
     style: Style
-    dwell: float
     event: str = ""
-    """Changes when something happened that deserves the attention burst."""
+    """Which event brought it in front, or nothing when it is its turn."""
     urgency: int = 0
     """A rise is shown at once instead of waiting for the next value update."""
+    name: str = ""
+    """What people call the page."""
+    reason: str = ""
+    """Why it is shown."""
 
 
 @dataclass(frozen=True, slots=True)
 class Scene:
-    """Everything worth showing at this moment."""
+    """What should be on the panel at this moment."""
 
-    slots: tuple[Slot, ...] = ()
-    front: Slot | None = None
-    """Shown before anything else: an alert, a message or a requested page."""
+    slot: Slot | None = None
     next_change: float | None = None
-    """Clock time at which the scene changes without any new state."""
+    """Clock time at which this changes without any new state."""
 
 
 @dataclass(slots=True)

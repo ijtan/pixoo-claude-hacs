@@ -17,7 +17,9 @@ from custom_components.pixoo_claude.diagnostics import (
     async_get_config_entry_diagnostics,
 )
 from custom_components.pixoo_claude.history import HistoryCache, _read_line, resample
+from custom_components.pixoo_claude.line import Reason
 from custom_components.pixoo_claude.pixelkit.model import MessagePage, Severity
+from custom_components.pixoo_claude.rotation import Often
 from homeassistant.components.image import async_get_image
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -78,7 +80,7 @@ async def test_new_entity_ids_are_taken_in_place(hass, home):
     await home.set_up(sensor("sensor.a"))
     registry = er.async_get(hass)
     entries = er.async_entries_for_config_entry(registry, home.entry.entry_id)
-    assert len(entries) == 4
+    assert len(entries) == 5
     with patch.object(Entity, "async_remove") as removed:
         for entity in entries:
             domain = entity.entity_id.split(".")[0]
@@ -182,6 +184,7 @@ async def test_unique_ids_and_names(hass, home):
         "button.panel_next_page",
         "image.panel_picture",
         "light.panel_screen",
+        "sensor.panel_page",
     }
     assert all(e.unique_id.startswith(home.entry.entry_id) for e in entities)
     assert all(e.config_subentry_id is None for e in entities)
@@ -210,28 +213,52 @@ async def test_message_shows_and_leaves(hass, home):
     assert home.page.title == ""
 
 
-async def test_newer_message_replaces_older(hass, home):
+async def test_messages_wait_for_each_other(hass, home):
+    """The long one gives way after 30 seconds, and comes back for its rest."""
     await home.set_up()
     await act(hass, "show_message", title="one", duration=60)
     await home.wait(1)
     await act(hass, "show_message", title="two", duration=10)
-    await home.wait(3)
+    await home.wait(25)
+    assert home.page.title == "one"
+    await home.wait(10)
     assert home.page.title == "two"
+    await home.wait(10)
+    assert home.page.title == "one"
+    await home.wait(16)
+    assert home.page.title == "one", "the other half of its minute"
+    assert home.panel.channel == 0
+    await home.wait(20)
+    assert home.panel.channel == 1
+
+
+async def test_message_with_the_same_title_takes_its_place(hass, home):
+    await home.set_up()
+    await act(hass, "show_message", title="Oven", text="180", duration=60)
+    await home.wait(1)
+    await act(hass, "show_message", title="Bins", duration=10)
+    await act(hass, "show_message", title="oven", text="200", duration=10)
+    await home.wait(5)
+    assert home.page.text == "200"
+    await home.wait(8)
+    assert home.page.title == "Bins"
     start = home.clock.now()
-    await home.wait(30)
+    await home.wait(60)
     assert home.seen_since(start) == []
 
 
-async def test_message_covers_an_alert_that_then_comes_back(hass, home):
+async def test_message_waits_for_an_alert(hass, home):
     hass.states.async_set("sensor.a", "1")
     await home.set_up(sensor("sensor.a", critical=50), alert_seconds=60)
+    start = home.clock.now()
     await home.state("sensor.a", 60)
     await act(hass, "show_message", title="Doorbell", duration=5)
-    await home.wait(4)
+    await home.wait(50)
+    assert home.page.highlight, "an alert has its full time"
+    await home.wait(start + 62 - home.clock.now())
     assert home.page.title == "Doorbell"
-    await home.wait(5)
-    assert home.page.highlight
-    await home.wait(60)
+    await home.wait(10)
+    assert home.page.title == ""
     assert not home.page.highlight
 
 
@@ -553,6 +580,10 @@ def test_forms_offer_what_the_renderer_has():
     assert set(english["layout"]["options"]) == {
         layout.value for layout in pixelkit.model.Layout
     }
+    assert set(english["how_often"]["options"]) == {often.value for often in Often}
+    entity = json.loads((ROOT / "translations" / "en.json").read_text())["entity"]
+    reasons = entity["sensor"]["page"]["state_attributes"]["reason"]["state"]
+    assert set(reasons) == {reason.value for reason in Reason}
     v1_icons = {"none", "bolt", "cal", "star", "dot", "square"}
     v1_colours = {"white", "orange", "green", "amber", "red", "blue", "cyan", "magenta"}
     assert v1_icons <= set(english["icon"]["options"])

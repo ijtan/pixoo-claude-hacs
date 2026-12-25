@@ -111,7 +111,9 @@ async def put(hass, *entities):
 
 
 def rain(**data):
-    return page("Rain", "rain", **{"entity_id": "weather.example_town", **data})
+    """Return a rain page as 2.2.0 stored it, with half a day to look ahead."""
+    stored = {"entity_id": "weather.example_town", "ahead_hours": 12, **data}
+    return page("Rain", "rain", **stored)
 
 
 @pytest.fixture
@@ -651,8 +653,12 @@ async def test_it_asks_and_draws_only_now_and_then(home, weather):
     start, asked = home.clock.now(), len(weather.asked)
     await home.wait(4 * 3600)
     assert 22 <= len(weather.asked) - asked <= 25
-    times = [upload.at for upload in home.panel.uploads if upload.at > start]
-    assert len(times) <= 5, "once an hour"
+    times = [
+        upload.at
+        for upload in home.panel.uploads
+        if upload.at > start and upload.frames[0] in home.painter.stills
+    ]
+    assert len(times) <= 5 + 1, "once an hour, and when rain is about to start"
     assert all(b - a >= 5 for a, b in pairwise(times))
 
 
@@ -723,7 +729,8 @@ async def test_rain_page_flow_and_change(hass, home, utc):
     assert result["data"] == {
         "kind": "rain",
         "entity_id": "weather.example_town",
-        "ahead_hours": 12,
+        "how_often": "round",
+        "ahead_hours": 3,
         "least_mm": 0.3,
     }
     await hass.async_block_till_done()
@@ -740,6 +747,7 @@ async def test_rain_page_flow_and_change(hass, home, utc):
         "entity_id": "weather.example_town",
         "ahead_hours": 24,
         "least_mm": 1.0,
+        "how_often": "round",
         "dwell": 12,
     }
     await hass.async_block_till_done()

@@ -7,18 +7,9 @@ from dataclasses import replace
 from layout_check import problems
 from pixelkit import THEME_NAMES
 from pixelkit.canvas import SIZE, Canvas
-from pixelkit.model import Style
+from pixelkit.model import Echo, Ground, RainMapPage, Strike, Style
 from pixelkit.pages import rainmap
-from pixelkit.rainmap import (
-    BLANK,
-    MIDDLE,
-    RING,
-    ROWS,
-    Echo,
-    Ground,
-    RainMapPage,
-    Strike,
-)
+from pixelkit.rainmap import BLANK, MIDDLE, RING, ROWS
 from pixelkit.theme import get_theme
 import pytest
 

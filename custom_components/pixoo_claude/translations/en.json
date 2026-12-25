@@ -202,6 +202,7 @@
             "job": "Something that finishes",
             "flights": "Flights",
             "rain": "Rain",
+            "rain_map": "Rain map",
             "photos": "Photos",
             "clock": "Clock",
             "weather": "Weather",
@@ -213,6 +214,7 @@
             "job": "A print, a wash or a dishwasher run",
             "flights": "Aircraft around you, and the one overhead",
             "rain": "When it starts or stops, shown only when rain is near",
+            "rain_map": "Rain on the radar around you, only when it is near. Uses an online service",
             "photos": "An album, a different photo each time",
             "clock": "The time, large, with the date",
             "weather": "Now, tonight and tomorrow",
@@ -458,6 +460,38 @@
             }
           }
         },
+        "rain_map": {
+          "title": "Rain map page",
+          "description": "Shows the rain that the weather radar sees around your home while it is near. It is hidden while it is dry.\n\nWeather data by [RainViewer]({rainviewer}), a free online service for personal use. It sees your internet address and which part of the world map you load, some hundred kilometres wide, but not your exact location.",
+          "data": {
+            "title": "Title",
+            "near_distance": "Near means within",
+            "lightning": "Lightning"
+          },
+          "data_description": {
+            "title": "For the Show page action. It is not drawn.",
+            "near_distance": "The page has its turns while it rains or snows within this distance. The ring on the map is this far from your home.",
+            "lightning": "Draws strikes on the map. This needs the Blitzortung integration, which is separate. It is for looking at, and is no storm warning."
+          },
+          "sections": {
+            "when": {
+              "name": "When and how long",
+              "description": "With conditions under Only show if, the page is hidden unless all of them are met.",
+              "data": {
+                "how_often": "How often",
+                "every_minutes": "Minutes",
+                "dwell": "Seconds on screen",
+                "only_if": "Only show if"
+              },
+              "data_description": {
+                "how_often": "It also comes in front once when rain or snow comes near.",
+                "every_minutes": "The page gets the next free turn when it was not shown for this long.",
+                "dwell": "Leave empty to use the time set for all pages.",
+                "only_if": "Leave empty to always show the page. With conditions, it is hidden unless all of them are met, for example at some hours or while somebody is home."
+              }
+            }
+          }
+        },
         "photos": {
           "title": "Photos page",
           "description": "Shows one photo at a time, cut to a square. Everybody who can see the panel sees them, so an album made for it is a good idea.",
@@ -611,7 +645,9 @@
         "album_away": "This album cannot be read now. Check that its server is running and that you can open the album under Media.",
         "photos_away": "The album opens, but its photos do not load. Home Assistant fetches them through its own address. Check the local address under Settings > System > Network. If it starts with https, its certificate must be valid for that address.",
         "condition_fault": "Only show if cannot be used: {problem}",
-        "condition_trigger": "This only works in an automation: the condition Triggered by, and templates with trigger or this. Remove it from Only show if. To show a page when something happens, use an automation with the action Show page."
+        "condition_trigger": "This only works in an automation: the condition Triggered by, and templates with trigger or this. Remove it from Only show if. To show a page when something happens, use an automation with the action Show page.",
+        "no_radar": "RainViewer lists no radar that sees your home, so this page may stay hidden. Submit again to add it all the same.",
+        "no_lightning": "This needs the Blitzortung integration. Set it up first, or switch this off."
       },
       "abort": {
         "no_sensors": "Add a sensor first, then put it on a page.",
@@ -661,6 +697,7 @@
               "usage": "A usage level was passed",
               "finished": "The job ended",
               "rain": "Rain is about to start",
+              "rain_near": "Rain or snow is near",
               "moon": "The moon is up tonight",
               "eclipse": "An eclipse",
               "critical": "A value is critical"
@@ -696,6 +733,10 @@
     "album_missing": {
       "title": "The photos of {title} on {panel} cannot be found",
       "description": "Home Assistant cannot find or open the album or folder that {title} shows on {panel}, or its photos did not load for a day. It may have been deleted, moved or renamed.\n\nIf you can open the album under Media, check the local address of Home Assistant under Settings > System > Network. Otherwise open the integration, choose {title} and pick another album, or delete the page there. This message goes away by itself when the photos are back."
+    },
+    "radar_away": {
+      "title": "{title} on {panel} gets no radar pictures",
+      "description": "RainViewer, the online service that {title} on {panel} uses, did not answer for a day, or answers in a way that this version does not know. The page stays hidden, and everything else goes on.\n\nCheck whether Home Assistant can reach the internet, and look for an update of this integration. If you do not need the page, open the integration and delete it there. This message goes away by itself when the pictures are back."
     },
     "condition_entity": {
       "title": "{title} on {panel} is hidden, because an entity does not exist",

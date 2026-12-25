@@ -99,11 +99,13 @@ from .const import (
     CONF_LAYOUT,
     CONF_LEAST_MM,
     CONF_LEVEL_UNIT,
+    CONF_LIGHTNING,
     CONF_MARGIN,
     CONF_MAX,
     CONF_METERS,
     CONF_MIN,
     CONF_NAME,
+    CONF_NEAR_KM,
     CONF_ONLY_IF,
     CONF_OVERHEAD_KM,
     CONF_PAGE_DOTS,
@@ -138,6 +140,7 @@ from .const import (
     DEFAULT_HISTORY_HOURS,
     DEFAULT_LEAST_MM,
     DEFAULT_MOON_SECONDS,
+    DEFAULT_NEAR_KM,
     DEFAULT_OPTIONS,
     DEFAULT_OVERHEAD_KM,
     DOMAIN,
@@ -150,6 +153,7 @@ from .const import (
     KIND_MOON,
     KIND_PHOTOS,
     KIND_RAIN,
+    KIND_RAIN_MAP,
     KIND_SENSORS,
     KIND_USAGE,
     KIND_WEATHER,
@@ -177,6 +181,7 @@ from .photos import (
 )
 from .pixelkit import ACCENT_NAMES, ICON_NAMES, THEME_NAMES
 from .pixelkit.model import Layout, WidgetKind
+from .rainradar import WEBSITE, async_is_covered
 from .rotation import (
     Often,
     choices,
@@ -185,6 +190,7 @@ from .rotation import (
     stored_choice,
 )
 from .sources import current_unit, to_number, usable
+from .strikes import find_lightning
 from .units import converter
 
 DEFAULT_NAME = "Pixoo"
@@ -677,6 +683,9 @@ FIELD_OVERHEAD = "overhead_distance"
 FLIGHT_DISTANCES = {FIELD_RADAR: CONF_RADAR_KM, FIELD_OVERHEAD: CONF_OVERHEAD_KM}
 """Fields in the user's unit, and where they are kept in kilometres."""
 FIELD_LEAST = "least_rain"
+FIELD_NEAR = "near_distance"
+NEAR_KILOMETRES, NEAR_MILES = (15, 100, int(DEFAULT_NEAR_KM)), (10, 60, 20)
+"""The least, the most and the usual distance of rain that is near."""
 
 WEATHER_CHOICE = EntitySelector(
     EntitySelectorConfig(
@@ -698,6 +707,7 @@ class PageFlow(ConfigSubentryFlow):
     def __init__(self) -> None:
         """Start empty."""
         self._data: dict[str, Any] = {}
+        self._told_no_radar = False
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -711,6 +721,7 @@ class PageFlow(ConfigSubentryFlow):
                 KIND_JOB,
                 KIND_FLIGHTS,
                 KIND_RAIN,
+                KIND_RAIN_MAP,
                 KIND_PHOTOS,
                 KIND_CLOCK,
                 KIND_WEATHER,
@@ -739,6 +750,7 @@ class PageFlow(ConfigSubentryFlow):
             KIND_JOB: self.async_step_job,
             KIND_FLIGHTS: self.async_step_flights,
             KIND_RAIN: self.async_step_rain,
+            KIND_RAIN_MAP: self.async_step_rain_map,
             KIND_PHOTOS: self.async_step_photos,
             KIND_CLOCK: self.async_step_clock,
             KIND_WEATHER: self.async_step_weather,
@@ -1039,6 +1051,65 @@ class PageFlow(ConfigSubentryFlow):
                 return await self._continue(KIND_RAIN, shown, schema, user_input)
         return self._page_form(KIND_RAIN, schema, _in_sections(schema, shown), errors)
 
+    async def _sees_no_radar(self) -> bool:
+        """Return True, once, when no radar is listed for a home that is new here.
+
+        The list is not exact, so this is a word of warning and no refusal.
+        """
+        if self.source == SOURCE_RECONFIGURE or self._told_no_radar:
+            return False
+        config = self.hass.config
+        covered = await async_is_covered(self.hass, (config.latitude, config.longitude))
+        # When nobody knows, there is nothing to say.
+        self._told_no_radar = covered is False
+        return self._told_no_radar
+
+    async def async_step_rain_map(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Ask how near rain must be, and whether lightning is drawn."""
+        unit = self.hass.config.units.length_unit
+        miles = unit != UnitOfLength.KILOMETERS
+        has_lightning = bool(find_lightning(self.hass))
+        least, most, usual = NEAR_MILES if miles else NEAR_KILOMETRES
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_TITLE): TextSelector(),
+                vol.Required(FIELD_NEAR, default=usual): _number(least, most, unit),
+                vol.Required(CONF_LIGHTNING, default=has_lightning): BooleanSelector(),
+                vol.Required(SECTION_WHEN): _when_section(KIND_RAIN_MAP),
+            }
+        )
+        errors: dict[str, str] = {}
+        if user_input is None:
+            shown = {CONF_TITLE: "Rain map", **self._data}
+            if (stored := self._data.get(CONF_NEAR_KM)) is not None:
+                near = round(_from_km(stored, unit))
+                shown[FIELD_NEAR] = max(least, min(most, near))
+        else:
+            shown = _flat(user_input)
+            if CONF_TITLE not in shown:
+                errors[CONF_TITLE] = "title_needed"
+            elif (
+                shown[CONF_LIGHTNING]
+                and not has_lightning
+                and not self._data.get(CONF_LIGHTNING)
+            ):
+                errors[CONF_LIGHTNING] = "no_lightning"
+            elif await self._sees_no_radar():
+                errors["base"] = "no_radar"
+            else:
+                shown[CONF_NEAR_KM] = round(
+                    DistanceConverter.convert(
+                        shown.pop(FIELD_NEAR), unit, UnitOfLength.KILOMETERS
+                    ),
+                    3,
+                )
+                return await self._continue(KIND_RAIN_MAP, shown, schema, user_input)
+        return self._page_form(
+            KIND_RAIN_MAP, schema, _in_sections(schema, shown), errors
+        )
+
     async def async_step_clock(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
@@ -1188,7 +1259,7 @@ class PageFlow(ConfigSubentryFlow):
             step_id=kind,
             data_schema=self.add_suggested_values_to_schema(schema, shown),
             errors=errors,
-            description_placeholders={"problem": problem},
+            description_placeholders={"problem": problem, "rainviewer": WEBSITE},
         )
 
     async def _continue(

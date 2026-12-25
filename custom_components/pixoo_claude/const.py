@@ -115,6 +115,9 @@ CONF_ALTITUDE_UNIT: Final = "altitude_unit"
 CONF_AHEAD_HOURS: Final = "ahead_hours"
 CONF_LEAST_MM: Final = "least_mm"
 
+CONF_NEAR_KM: Final = "near_km"
+CONF_LIGHTNING: Final = "lightning"
+
 CONF_TEMPERATURE_ENTITY: Final = "temperature_entity"
 CONF_TIME_FORMAT: Final = "time_format"
 CONF_DATE_FORMAT: Final = "date_format"
@@ -132,6 +135,7 @@ KIND_USAGE: Final = "usage"
 KIND_JOB: Final = "job"
 KIND_FLIGHTS: Final = "flights"
 KIND_RAIN: Final = "rain"
+KIND_RAIN_MAP: Final = "rain_map"
 KIND_PHOTOS: Final = "photos"
 KIND_CLOCK: Final = "clock"
 KIND_WEATHER: Final = "weather"
@@ -157,6 +161,9 @@ ALTITUDE_AUTO: Final = "auto"
 ALTITUDE_UNITS: Final = ("ft", "m")
 DEFAULT_AHEAD_HOURS: Final = 3
 DEFAULT_LEAST_MM: Final = 0.3
+DEFAULT_NEAR_KM: Final = 30.0
+LEAST_NEAR_KM: Final = 15.0
+MOST_NEAR_KM: Final = 100.0
 DEFAULT_MOON_SECONDS: Final = 30
 """It comes once an evening, so there must be time to see it."""
 

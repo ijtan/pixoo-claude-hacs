@@ -7,13 +7,16 @@ cities. All rain and all strikes are invented.
 from __future__ import annotations
 
 import asyncio
+import base64
 from collections import deque
 from datetime import timedelta
 from io import BytesIO
 import json
 import logging
 import math
+from pathlib import Path
 import re
+import zlib
 
 from PIL import Image
 import pytest
@@ -23,13 +26,8 @@ from custom_components.pixoo_claude import rainradar, worldmap
 from custom_components.pixoo_claude.flights import seen_from
 from custom_components.pixoo_claude.mapview import TILE, Tile, View, place_at
 from custom_components.pixoo_claude.pixelkit.canvas import SIZE
-from custom_components.pixoo_claude.pixelkit.rainmap import (
-    BLANK,
-    MIDDLE,
-    ROWS,
-    Echo,
-    Ground,
-)
+from custom_components.pixoo_claude.pixelkit.model import Echo, Ground
+from custom_components.pixoo_claude.pixelkit.rainmap import BLANK, MIDDLE, ROWS
 from custom_components.pixoo_claude.rainmap import RainMapSource
 from custom_components.pixoo_claude.rainradar import (
     FAINT,
@@ -198,6 +196,16 @@ def test_small_islands_are_on_the_map(home, reach):
         ground[j * SIZE + i] for i in range(x - 6, x + 6) for j in range(y - 6, y + 6)
     ]
     assert any(near)
+
+
+def test_the_cities_of_the_examples_are_up_to_date():
+    """If this fails, run scripts/example_cities.py."""
+    root = Path(__file__).resolve().parents[2]
+    saved = json.loads((root / "examples" / "cities.json").read_text())
+    places = {name.casefold(): home for name, home in CITIES.items()}
+    for name, packed in saved.items():
+        ground = zlib.decompress(base64.b64decode(packed))
+        assert ground == worldmap.read_ground(View(places[name], 30)), name
 
 
 def test_no_seams_between_cells():
@@ -578,8 +586,10 @@ async def test_no_radar_here(hass, freezer, service):
 
 async def test_coverage_for_the_form(hass, service):
     home = (1.35, 103.82)
-    assert await rainradar.async_is_covered(hass, home)
-    assert not await rainradar.async_is_covered(hass, (90, 0))
+    assert await rainradar.async_is_covered(hass, home) is True
+    assert await rainradar.async_is_covered(hass, (90, 0)) is False
+    service.error = (500, {})
+    assert await rainradar.async_is_covered(hass, CITIES["Berlin"]) is None
 
 
 async def test_home_moves(hass, freezer, service):
@@ -643,7 +653,7 @@ def strike(hass, east, north, home=(1.35, 103.82), name="lightning", place=True)
 
 async def lightning(hass, freezer, service, **data):
     add_sensors(hass)
-    bench = Bench(hass, freezer, service, **data)
+    bench = Bench(hass, freezer, service, **{"lightning": True, **data})
     await bench.look()
     return bench
 
@@ -697,19 +707,14 @@ async def test_what_the_caption_is_about(hass, freezer, service):
     assert bench.source.page(bench.now).strike_distance == 8
 
 
-async def test_close_lightning_is_news_once(hass, freezer, service):
+async def test_lightning_is_never_news(hass, freezer, service):
+    """It may not be used as a warning."""
     bench = await lightning(hass, freezer, service)
-    source = bench.source
-    assert not source.is_lightning_news(bench.now)
-    strike(hass, 20, 0)
+    assert not bench.source.is_news(bench.now)
+    strike(hass, 1, 0)
     await hass.async_block_till_done()
-    assert not source.is_lightning_news(bench.now)
-    strike(hass, 6, 0)
-    await hass.async_block_till_done()
-    assert source.is_lightning_news(bench.now)
-    strike(hass, 5, 0)
-    await hass.async_block_till_done()
-    assert not source.is_lightning_news(bench.now)
+    assert bench.source.page(bench.now).strike_distance == 1
+    assert not bench.source.is_news(bench.now)
 
 
 async def test_a_lost_connection_is_no_strike(hass, freezer, service):
@@ -745,7 +750,6 @@ async def test_lightning_can_be_switched_off(hass, freezer, service):
     strike(hass, 6, 0)
     await hass.async_block_till_done()
     assert bench.source.page(bench.now).strikes == ()
-    assert not bench.source.is_lightning_news(bench.now)
 
 
 async def test_strikes_without_a_radar(hass, freezer, service):

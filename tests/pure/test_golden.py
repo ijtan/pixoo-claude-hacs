@@ -7,13 +7,16 @@ After a wanted change, look at the new pictures and accept them with::
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 from layout_check import problems
 from PIL import Image, ImageChops
 from pixelkit import FRAME_MS, MAX_FRAMES, render
-from pixelkit.model import Page, RainPage, Style
+from pixelkit.canvas import SIZE
+from pixelkit.model import Page, RainMapPage, RainPage, Style
 from pixelkit.pages import compose, count_frames
+from pixelkit.rainmap import MIDDLE, RING
 from preview import EXAMPLES, load_pages
 import pytest
 
@@ -90,3 +93,21 @@ def test_same_input_same_pixels() -> None:
     """Drawing twice gives the same picture."""
     for _, page, style in PAGES:
         assert strip(page, style).tobytes() == strip(page, style).tobytes()
+
+
+def test_rain_map_examples_agree_with_themselves() -> None:
+    """The distance in words is the one on the map."""
+    checked = 0
+    for name, page, _ in PAGES:
+        if not isinstance(page, RainMapPage) or page.distance is None:
+            continue
+        lamp = page.reach / RING
+        near = min(
+            math.hypot(at % SIZE + 0.5 - MIDDLE[0], at // SIZE + 0.5 - MIDDLE[1])
+            for at, echo in enumerate(page.echoes)
+            if echo
+        )
+        assert abs(near * lamp - page.distance) <= 1.5 * lamp, (name, near * lamp)
+        assert page.distance <= page.reach, name
+        checked += 1
+    assert checked >= 6

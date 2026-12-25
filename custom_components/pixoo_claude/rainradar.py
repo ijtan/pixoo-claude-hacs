@@ -20,6 +20,7 @@ import logging
 import math
 import random
 import re
+import sys
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -34,11 +35,14 @@ from homeassistant.util.json import json_loads
 
 from .mapview import SPOTS, TILE, Tile, View
 from .pixelkit.canvas import SIZE
-from .pixelkit.rainmap import MIDDLE, ROWS, Echo
+from .pixelkit.model import Echo
+from .pixelkit.rainmap import MIDDLE, ROWS
 from .sources import to_number
 
 _LOGGER = logging.getLogger(__name__)
 
+WEBSITE = "https://www.rainviewer.com/"
+"""For the credit that its terms ask for."""
 INDEX = "https://api.rainviewer.com/public/weather-maps.json"
 OWNER = "rainviewer.com"
 """Tiles come from a host of this domain, whatever the index says."""
@@ -46,6 +50,8 @@ SCHEME = "2/0_1"
 """Universal Blue, the only colours there are, not smoothed, and snow apart."""
 MOST_BYTES = 1_000_000
 TIMEOUT = 20.0
+FORM_WAITS = 10.0
+"""Seconds that somebody who adds a page waits for an answer."""
 
 STEP = 600.0
 """Seconds from one picture of the radar to the next."""
@@ -71,9 +77,12 @@ LEAST_DBZ = 15
 """From here on it is about 0.3 mm in an hour. Below it is mist, dust and insects."""
 MORE_DBZ, HEAVY_DBZ = 30, 37
 """About 2.5 and 7.6 mm in an hour, the same steps as on the rain page."""
-LEAST_KM2, LEAST_WET_KM2 = 32.0, 8.0
-"""How large a cloud must be, with the mist around it and without. A smaller one is
-taken for noise: a wind farm, a ship, birds, or a radar in a city."""
+LEAST_KM2, LEAST_SOFT_KM2, LEAST_WET_KM2 = 32.0, 16.0, 6.0
+"""How large a cloud must be, and how much of it rain. A smaller one is taken for noise:
+a wind farm, a ship, birds, or a radar in a large city. Noise has hard edges, while a
+small shower mostly has mist around it, and may then be half as large."""
+SOFT = 0.25
+"""Part of a cloud that must be mist to call it soft."""
 FAINT = max(Echo) + 1
 """An echo that is no rain."""
 
@@ -169,13 +178,10 @@ def read_tile(data: bytes) -> bytes:
         assert isinstance(colour, tuple)
         echo = _meaning(colour)
         strange += count if echo is None else 0
-        codes[int.from_bytes(bytes(colour), "big")] = echo or Echo.NONE
+        codes[int.from_bytes(bytes(colour), sys.byteorder)] = echo or Echo.NONE
     if strange > MOST_STRANGE * TILE * TILE:
         raise AwayError("unknown colours")
-    raw = image.tobytes()
-    return bytes(
-        codes[int.from_bytes(raw[at : at + 4], "big")] for at in range(0, len(raw), 4)
-    )
+    return bytes(map(codes.__getitem__, memoryview(image.tobytes()).cast("I")))
 
 
 def read_coverage(data: bytes) -> bytes:
@@ -233,8 +239,10 @@ def _without_noise(echoes: bytearray, spots: Sequence[int], lamp_km2: float) -> 
             echo for at in cloud for echo in spots[at * many : (at + 1) * many] if echo
         ]
         wet = sum(echo != FAINT for echo in inside)
+        soft = 1 - wet / len(inside) >= SOFT
+        least = LEAST_SOFT_KM2 if soft else LEAST_KM2
         is_rain = at_edge or (
-            len(inside) * share >= LEAST_KM2 and wet * share >= LEAST_WET_KM2
+            len(inside) * share >= least and wet * share >= LEAST_WET_KM2
         )
         for at in cloud:
             if echoes[at] == FAINT or not is_rain:
@@ -243,10 +251,9 @@ def _without_noise(echoes: bytearray, spots: Sequence[int], lamp_km2: float) -> 
 
 def survey(view: View, tiles: Mapping[Tile, bytes], time: float) -> Look:
     """Return the rain on the map of a home, and how near it is."""
-    layers = [tiles[tile] for tile in view.tiles]
-    spots = [
-        Echo.NONE if spot is None else layers[spot[0]][spot[1]] for spot in view.spots
-    ]
+    # The last one is for places without a tile, whose number is -1.
+    world = b"".join(tiles[tile] for tile in view.tiles) + bytes([Echo.NONE])
+    spots = bytes(map(world.__getitem__, view.spots))
     many = len(SPOTS)
     echoes = bytearray(
         _lamp(spots[at : at + many]) for at in range(0, len(spots), many)
@@ -401,10 +408,16 @@ def radar_feed(hass: HomeAssistant) -> RadarFeed:
     return hass.data.setdefault(FEED, RadarFeed(hass))
 
 
-async def async_is_covered(hass: HomeAssistant, home: tuple[float, float]) -> bool:
-    """Return False if no radar sees a home. Raise AwayError when nobody knows."""
+async def async_is_covered(
+    hass: HomeAssistant, home: tuple[float, float]
+) -> bool | None:
+    """Return False if no radar is listed for a home, and None when nobody knows."""
     feed = radar_feed(hass)
-    return await feed.async_covers(await feed.async_newest(), View(home, 30.0))
+    try:
+        async with asyncio.timeout(FORM_WAITS):
+            return await feed.async_covers(await feed.async_newest(), View(home, 30.0))
+    except AwayError, TimeoutError:
+        return None
 
 
 @dataclass(slots=True)
@@ -471,10 +484,17 @@ class RadarReader:
     async def _async_look(self) -> float:
         """Take the newest picture. Return the seconds until the next one."""
         feed, looks = radar_feed(self._hass), self._looks
+        await self._hass.async_add_executor_job(getattr, self._view, "tiles")
         frame = await feed.async_newest()
         if not looks.seen or frame.time > looks.seen[-1].time:
             if looks.covered is None:
                 looks.covered = await feed.async_covers(frame, self._view)
+                if not looks.covered:
+                    _LOGGER.warning(
+                        "%s: RainViewer lists no radar for your home, so this page "
+                        "may stay hidden",
+                        self._title,
+                    )
             tiles = await feed.async_tiles(frame, self._view)
             look = await self._hass.async_add_executor_job(
                 survey, self._view, tiles, frame.time
@@ -533,7 +553,8 @@ class RadarReader:
         times = [] if self._reading else [self._due]
         if seen := self._looks.seen:
             left = seen[-1].time + TOO_OLD - dt_util.utcnow().timestamp()
-            times.append(now + left + 0.05)
+            if left > 0:
+                times.append(now + left + 0.05)
         return min((time for time in times if time > now), default=None)
 
     def describe(self) -> dict[str, Any]:

@@ -261,6 +261,13 @@ class _Repairs:
                     "album_missing",
                     {"title": stored.title},
                 )
+        for subentry_id in self._director.radars_away():
+            if (stored := self._entry.subentries.get(subentry_id)) is not None:
+                found[f"{start}_radar_{subentry_id}"] = (
+                    subentry_id,
+                    "radar_away",
+                    {"title": stored.title},
+                )
         return found
 
     def _refresh(self) -> ir.IssuesRefresh:

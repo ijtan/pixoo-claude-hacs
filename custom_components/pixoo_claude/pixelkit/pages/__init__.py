@@ -12,6 +12,7 @@ from ..model import (
     Page,
     PhotoPage,
     RadarPage,
+    RainMapPage,
     RainPage,
     SensorPage,
     Style,
@@ -28,6 +29,7 @@ from . import (
     photo,
     radar,
     rain,
+    rainmap,
     sensors,
     usage,
     weather,
@@ -59,6 +61,8 @@ def compose(page: Page, style: Style, phase: int | None = None) -> Canvas:
             return canvas
         case RainPage():
             rain.draw(canvas, page, style, theme, phase)
+        case RainMapPage():
+            rainmap.draw(canvas, page, style, theme, phase)
         case ClockPage():
             clock.draw(canvas, page, theme)
         case WeatherPage():
@@ -90,5 +94,7 @@ def count_frames(page: Page) -> int:
             return overhead.frames(page)
         case RainPage():
             return rain.frames(page)
+        case RainMapPage():
+            return rainmap.frames(page)
         case ClockPage() | WeatherPage() | PhotoPage() | MoonPage():
             return 0

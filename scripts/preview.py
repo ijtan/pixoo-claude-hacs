@@ -53,7 +53,7 @@ from pixelkit.canvas import Canvas  # noqa: E402
 from pixelkit.parts import draw_icon  # noqa: E402
 from pixelkit.photo import shrink  # noqa: E402
 from pixelkit.theme import get_theme  # noqa: E402
-from scenes import SCENES, as_file  # noqa: E402
+from scenes import SCENES, as_file, city, rain  # noqa: E402
 
 PAGE_TYPES = {
     "usage": model.UsagePage,
@@ -63,6 +63,7 @@ PAGE_TYPES = {
     "radar": model.RadarPage,
     "overhead": model.OverheadPage,
     "rain": model.RainPage,
+    "rain_map": model.RainMapPage,
     "clock": model.ClockPage,
     "weather": model.WeatherPage,
     "photo": model.PhotoPage,
@@ -167,6 +168,10 @@ def build(cls: type, data: dict[str, Any]) -> Any:
         out["flight"] = build(model.Flight, out["flight"])
     if out.get("shade"):
         out["shade"] = build(model.Shade, out["shade"])
+    if "strikes" in out:
+        out["strikes"] = tuple(model.Strike(*item) for item in out["strikes"])
+    if "star" in out:
+        out["star"] = model.Strike(*out["star"])
     if "flights" in out:
         out["flights"] = tuple(build(model.Flight, item) for item in out["flights"])
     if "hours" in out:
@@ -221,6 +226,12 @@ def load_pages(
         scene = saved.scene(entry.pop("scenario", None)) if fixtures else None
         if kind == "photo":
             entry["picture"] = photo(entry["picture"], path.parent)
+        if kind == "rain_map":
+            clouds, snow = entry.pop("clouds", ()), entry.get("snow", False)
+            times = range(entry.pop("frames", 0), 0, -1)
+            entry["ground"] = city(entry.pop("city"))
+            entry["echoes"] = rain(clouds, snow=snow)
+            entry["before"] = tuple(rain(clouds, snow=snow, ago=ago) for ago in times)
         page = build(PAGE_TYPES[kind], resolve(entry, scene))
         pages.append((name, page, build(model.Style, style)))
     return pages

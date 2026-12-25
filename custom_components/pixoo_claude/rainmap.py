@@ -18,9 +18,18 @@ from homeassistant.const import UnitOfLength
 from homeassistant.core import HomeAssistant
 from homeassistant.util.unit_conversion import DistanceConverter
 
+from .const import (
+    CONF_LIGHTNING,
+    CONF_NEAR_KM,
+    DEFAULT_NEAR_KM,
+    LEAST_NEAR_KM,
+    MOST_NEAR_KM,
+)
 from .mapview import View
 from .pixelkit.canvas import SIZE
-from .pixelkit.rainmap import BLANK, MIDDLE, ROWS, RainMapPage, Strike
+from .pixelkit.model import RainMapPage, Strike
+from .pixelkit.rainmap import BLANK, MIDDLE, ROWS
+from .rain import QUIET_AFTER_NEWS
 from .rainradar import Look, Looks, RadarReader
 from .sources import Memory, to_number
 from .strikes import FRESH, LASTS, Bolt, StrikeSource
@@ -28,34 +37,18 @@ from .worldmap import read_ground
 
 _LOGGER = logging.getLogger(__name__)
 
-CONF_NEAR_KM = "near_km"
-CONF_LIGHTNING = "lightning"
-DEFAULT_NEAR_KM = 30.0
-LEAST_NEAR_KM, MOST_NEAR_KM = 15.0, 100.0
-
 CLOSE_KM = 10.0
-"""A strike within this distance is news, and more so than rain."""
-QUIET_AFTER_NEWS = 3 * 3600.0
-"""Seconds after which rain or lightning can be news again."""
+"""A strike within this distance is named also when there is rain."""
+LOOK_FOR_SENSORS = 600.0
+"""Seconds. The other integration may be set up later, or start later."""
 
 
 @dataclass(slots=True)
 class News:
-    """Whether something was near, and when that was last told."""
+    """Whether rain was near, and when that was last told."""
 
     near: bool | None = None
     quiet_until: float = -math.inf
-
-    def turned(self, near: bool, now: float) -> bool:
-        """Take note. Return True once when something came near.
-
-        Like all events, it does not count when it was so from the start.
-        """
-        before, self.near = self.near, near
-        if not near or before is not False or now < self.quiet_until:
-            return False
-        self.quiet_until = now + QUIET_AFTER_NEWS
-        return True
 
 
 class RainMapSource:
@@ -82,8 +75,9 @@ class RainMapSource:
         self._on_update = on_update
         near = to_number(data.get(CONF_NEAR_KM)) or DEFAULT_NEAR_KM
         self._reach = max(LEAST_NEAR_KM, min(MOST_NEAR_KM, near))
-        self._wants_lightning = data.get(CONF_LIGHTNING) is not False
+        self._wants_lightning = bool(data.get(CONF_LIGHTNING))
         self._started = False
+        self._sensors_due = -math.inf
         self._move()
 
     def _move(self) -> None:
@@ -113,14 +107,12 @@ class RainMapSource:
             self._now,
             self._on_update,
         )
-        self._rain_news = keep(f"rain map news:{self._key}", made_from, News)
-        self._strike_news = keep(f"strike news:{self._key}", made_from, News)
+        self._news = keep(f"rain map news:{self._key}", made_from, News)
 
     def start(self) -> None:
-        """Begin to listen for lightning."""
+        """Begin to listen for lightning, as soon as somebody looks."""
         self._started = True
-        if self._wants_lightning:
-            self._strikes.start()
+        self._sensors_due = -math.inf
 
     def stop(self) -> None:
         """Stop listening."""
@@ -141,6 +133,9 @@ class RainMapSource:
             self._entry.async_create_background_task(
                 self._hass, self._async_read_ground(self._view), "pixoo_claude map"
             )
+        if self._started and self._wants_lightning and now >= self._sensors_due:
+            self._sensors_due = now + LOOK_FOR_SENSORS
+            self._strikes.start()
         self.reader.observe(now)
 
     async def _async_read_ground(self, view: View) -> None:
@@ -225,20 +220,18 @@ class RainMapSource:
     # What happened
 
     def is_news(self, now: float) -> bool:
-        """Return True once when rain came near."""
+        """Return True once when rain or snow came near. Lightning never is news.
+
+        Like all events, it does not count when it was so from the start.
+        """
         if (look := self._look()) is None:
             return False
-        return self._rain_news.turned(look.distance is not None, now)
-
-    def is_lightning_news(self, now: float) -> bool:
-        """Return True once when lightning came close."""
-        if not self._wants_lightning:
+        news, before = self._news, self._news.near
+        news.near = look.distance is not None
+        if not news.near or before is not False or now < news.quiet_until:
             return False
-        close = any(
-            bolt.far <= CLOSE_KM and now - bolt.at < FRESH
-            for bolt in self._strikes.bolts(now)
-        )
-        return self._strike_news.turned(close, now)
+        news.quiet_until = now + QUIET_AFTER_NEWS
+        return True
 
     def next_change(self, now: float) -> float | None:
         """Return when to look again: a new picture is due, or a strike gets old."""

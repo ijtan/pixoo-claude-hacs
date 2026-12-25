@@ -8,15 +8,15 @@ from typing import TYPE_CHECKING
 from ..canvas import SAFE, SIZE, Box
 from ..fonts import MEDIUM, SMALL
 from ..icons import ICONS
+from ..model import Echo, Ground
 from ..numbers import finite
-from ..rainmap import BLANK, MIDDLE, RING, ROWS, Echo, Ground
+from ..rainmap import BLANK, MIDDLE, RING, ROWS
 from ..text import unit_text
 from ..theme import BLACK, dim
 
 if TYPE_CHECKING:
     from ..canvas import Canvas
-    from ..model import Style
-    from ..rainmap import RainMapPage
+    from ..model import RainMapPage, Style
     from ..theme import Colour, Theme
 
 _CAPTION_Y = 55
@@ -64,16 +64,16 @@ def _on_ring(x: int, y: int) -> bool:
 
 def _map(canvas: Canvas, ground: bytes, echoes: bytes, theme: Theme) -> None:
     """Draw land, water and rain. Coast and ring stay visible through the rain."""
-    coast, ring = dim(theme.muted, 0.6), dim(theme.ok, 0.45)
+    coast, ring = dim(theme.muted, 0.7), dim(theme.ok, 0.45)
     grounds: dict[int, Colour] = {
         Ground.WATER: BLACK,
         Ground.RIVER: BLACK,
-        Ground.LAND: dim(theme.track, 0.6),
-        Ground.TOWN: theme.track,
+        Ground.LAND: theme.track,
+        Ground.TOWN: dim(theme.muted, 0.38),
     }
     snow = _mixed(theme.cool, theme.ink)
     rains: dict[int, Colour] = {
-        Echo.LIGHT: dim(theme.accent, 0.55),
+        Echo.LIGHT: dim(theme.accent, 0.68),
         Echo.RAIN: theme.accent,
         Echo.HEAVY: theme.warn,
         Echo.SNOW: dim(snow, 0.6),

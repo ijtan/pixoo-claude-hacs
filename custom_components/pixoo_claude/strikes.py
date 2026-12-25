@@ -9,7 +9,7 @@ sensor, which is written just before it.
 The map of Home Assistant gets an entity for each strike, too. They are not used: many
 people switch them off or keep them out of their database, as that integration advises.
 
-This is for looking at. It is no storm warning, and Blitzortung forbids to use it so.
+This is for looking at. It is no storm warning, and Blitzortung does not allow to use it as one.
 Where strikes are tells where somebody lives, so nothing of it is logged.
 """
 
@@ -111,10 +111,16 @@ class StrikeSource:
         self._stop: CALLBACK_TYPE | None = None
 
     def start(self) -> None:
-        """Begin to listen. Each strike is one change, and the next one hides it."""
+        """Begin to listen. Each strike is one change, and the next one hides it.
+
+        This may be called again, for sensors that came later or have a new name.
+        """
+        sensors = find_lightning(self._hass)
+        if self._stop is not None and sensors == self._sensors:
+            return
         self.stop()
-        self._sensors = find_lightning(self._hass)
-        if not self._sensors:
+        self._sensors = sensors
+        if not sensors:
             return
         for entity_id in self._sensors:
             if (state := usable(self._hass.states.get(entity_id))) is not None:

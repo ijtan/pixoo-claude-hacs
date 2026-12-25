@@ -48,6 +48,7 @@ from .const import (
     KIND_MOON,
     KIND_PHOTOS,
     KIND_RAIN,
+    KIND_RAIN_MAP,
     KIND_USAGE,
     KIND_WEATHER,
     MAX_PER_PAGE,
@@ -72,6 +73,7 @@ from .pixelkit.model import (
     Page,
     PhotoPage,
     RadarPage,
+    RainMapPage,
     RainPage,
     Reading,
     SensorPage,
@@ -80,7 +82,8 @@ from .pixelkit.model import (
     UsagePage,
     WeatherPage,
 )
-from .rain import RainSource
+from .rain import QUIET_AFTER_NEWS, RainSource
+from .rainmap import RainMapSource
 from .rotation import (
     Often,
     Rotation,
@@ -139,6 +142,24 @@ class SensorNews:
     """For each page."""
 
 
+@dataclass(slots=True)
+class RainTold:
+    """When each kind of page last came in front for rain.
+
+    The rain page and the rain map see the same rain, one in the forecast and one on
+    the radar. Only the first of them comes in front.
+    """
+
+    by: dict[Reason, float] = field(default_factory=dict)
+
+    def is_new(self, reason: Reason, now: float) -> bool:
+        """Return False when the other kind of page told of this rain already."""
+        return not any(
+            other is not reason and now - at < QUIET_AFTER_NEWS
+            for other, at in self.by.items()
+        )
+
+
 class Director:
     """Turns the configuration and the current states into scenes."""
 
@@ -186,6 +207,9 @@ class Director:
         self._jobs: dict[str, JobSource] = {}
         self._flights: dict[str, FlightSource] = {}
         self._rain: dict[str, RainSource] = {}
+        self._rain_maps: dict[str, RainMapSource] = {}
+        self._rain_told: RainTold = memory.keep("rain told", None, RainTold)
+        self._radars_away: frozenset[str] = frozenset()
         self._clocks: dict[str, ClockSource] = {}
         self._outlooks: dict[str, OutlookSource] = {}
         self._moons: dict[str, MoonSource] = {}
@@ -250,7 +274,9 @@ class Director:
         )
 
     async def async_start(self) -> None:
-        """Begin to follow the conditions of the pages."""
+        """Begin to follow the conditions of the pages, and lightning."""
+        for source in self._rain_maps.values():
+            source.start()
         for page in self._pages:
             if page.condition is not None:
                 await page.condition.async_start()
@@ -261,6 +287,8 @@ class Director:
         now = self._now()
         self._lit.stop(now)
         self._alarms.hidden(now)
+        for source in self._rain_maps.values():
+            source.stop()
         for page in self._pages:
             if page.condition is not None:
                 page.condition.stop()
@@ -342,6 +370,13 @@ class Director:
             )
             self._rain[key] = rain
             page = PageSource(key, title, dwell, rain.page)
+            self._pages.append(page)
+        elif kind == KIND_RAIN_MAP:
+            rain_map = RainMapSource(
+                self._hass, self._entry, key, title, data, memory, self._now, self._wake
+            )
+            self._rain_maps[key] = rain_map
+            page = PageSource(key, title, dwell, rain_map.page)
             self._pages.append(page)
         elif kind == KIND_CLOCK:
             clock = ClockSource(self._hass, title, data)
@@ -488,7 +523,11 @@ class Director:
             if (rain := self._rain.get(page.key)) is not None:
                 self._safely(rain.title, rain.observe, now)
                 if self._safely(rain.title, rain.is_news, now):
-                    self._bring_forward(page, Reason.RAIN, page.build, now)
+                    self._bring_rain_forward(page, Reason.RAIN, now)
+            if (rain_map := self._rain_maps.get(page.key)) is not None:
+                self._safely(rain_map.title, rain_map.observe, now)
+                if self._safely(rain_map.title, rain_map.is_news, now):
+                    self._bring_rain_forward(page, Reason.RAIN_NEAR, now)
             if (
                 (usage := self._usage.get(page.key)) is not None
                 and self._safely(usage.config.title, usage.observe)
@@ -497,6 +536,11 @@ class Director:
                 self._bring_forward(
                     page, Reason.USAGE, partial(self._lit_up, page), now
                 )
+
+        away = frozenset(self.radars_away())
+        if away != self._radars_away:
+            self._radars_away = away
+            self._problem_changed()
 
     def _follow_sensors(self, now: float) -> None:
         """Take note of values that turned amber or red, or are good again."""
@@ -552,6 +596,21 @@ class Director:
                 allowed=lambda _now: self._is_open(page),
                 **more,
             )
+        )
+
+    def _bring_rain_forward(self, page: PageSource, reason: Reason, now: float) -> None:
+        """Tell of rain, unless the other kind of page did."""
+
+        def shown(now: float) -> None:
+            self._rain_told.by[reason] = now
+
+        self._bring_forward(
+            page,
+            reason,
+            page.build,
+            now,
+            is_true=partial(self._rain_told.is_new, reason),
+            on_shown=shown,
         )
 
     def _is_red(self, page: PageSource) -> bool:
@@ -721,6 +780,13 @@ class Director:
         """Return the photo pages whose album cannot be found."""
         return {key for key, source in self._photos.items() if source.missing}
 
+    def radars_away(self) -> set[str]:
+        """Return the rain maps whose radar did not answer for a day."""
+        now = self._now()
+        return {
+            key for key, source in self._rain_maps.items() if source.reader.is_gone(now)
+        }
+
     def condition_problems(self) -> dict[str, tuple[list[str], str]]:
         """Return the pages whose condition cannot be used.
 
@@ -741,6 +807,10 @@ class Director:
     def describe_photos(self) -> list[dict[str, Any]]:
         """Return numbers about the photo pages for diagnostics."""
         return [source.describe() for source in self._photos.values()]
+
+    def describe_radars(self) -> list[dict[str, Any]]:
+        """Return how the radars of the rain maps do, for diagnostics."""
+        return [source.reader.describe() for source in self._rain_maps.values()]
 
     def describe_moons(self) -> list[dict[str, Any] | None]:
         """Return what there is to see on the moon pages for diagnostics."""
@@ -1027,6 +1097,8 @@ class Director:
             return bool(content.flights)
         if isinstance(content, RainPage):
             return content.kind is not None
+        if isinstance(content, RainMapPage):
+            return content.distance is not None or bool(content.strikes)
         return True
 
     def _next_change(
@@ -1050,6 +1122,10 @@ class Director:
         times += [
             self._safely(rain.title, rain.next_change, now)
             for rain in self._rain.values()
+        ]
+        times += [
+            self._safely(source.title, source.next_change, now)
+            for source in self._rain_maps.values()
         ]
         times += [
             self._safely(outlook.title, outlook.next_change, now)
@@ -1096,6 +1172,7 @@ def _worst(content: Page) -> Severity:
         RadarPage
         | OverheadPage
         | RainPage
+        | RainMapPage
         | PhotoPage
         | ClockPage
         | WeatherPage

@@ -7,6 +7,7 @@ radar are not like that: they are Mercator maps, whose scale changes with latitu
 
 from __future__ import annotations
 
+from array import array
 from dataclasses import dataclass
 from functools import cached_property
 import math
@@ -103,31 +104,40 @@ class View:
         return lat, (x + 0.5) / size * 360 - 180
 
     @cached_property
-    def _pixels(self) -> tuple[tuple[int, int] | None, ...]:
-        """Return the pixels to look at, ``SPOTS`` for each lamp, row by row."""
-        return tuple(
+    def _lookup(self) -> tuple[tuple[Tile, ...], array[int]]:
+        pixels = [
             self.pixel(self.place(x + dx, y + dy))
             for y in range(ROWS)
             for x in range(SIZE)
             for dx, dy in SPOTS
+        ]
+        found = sorted({(x // TILE, y // TILE) for x, y in filter(None, pixels)})
+        start = {at: number * TILE * TILE for number, at in enumerate(found)}
+        spots = array(
+            "l",
+            (
+                -1
+                if pixel is None
+                else start[pixel[0] // TILE, pixel[1] // TILE]
+                + pixel[1] % TILE * TILE
+                + pixel[0] % TILE
+                for pixel in pixels
+            ),
         )
+        return tuple(Tile(self.zoom, x, y) for x, y in found), spots
 
-    @cached_property
+    @property
     def tiles(self) -> tuple[Tile, ...]:
-        """Return the tiles that this view needs, one to four of them."""
-        found = {(x // TILE, y // TILE) for x, y in filter(None, self._pixels)}
-        return tuple(Tile(self.zoom, x, y) for x, y in sorted(found))
+        """Return the tiles that this view needs, one to four of them.
 
-    @cached_property
-    def spots(self) -> tuple[tuple[int, int] | None, ...]:
-        """Return for each of the pixels the number of its tile, and where in that."""
-        number = {(tile.x, tile.y): index for index, tile in enumerate(self.tiles)}
-        return tuple(
-            None
-            if pixel is None
-            else (
-                number[pixel[0] // TILE, pixel[1] // TILE],
-                pixel[1] % TILE * TILE + pixel[0] % TILE,
-            )
-            for pixel in self._pixels
-        )
+        The first time this takes a while, so it is no work for the event loop.
+        """
+        return self._lookup[0]
+
+    @property
+    def spots(self) -> array[int]:
+        """Return the pixels to look at, ``SPOTS`` for each lamp, row by row.
+
+        They are counted through all ``tiles``. Where there is no tile it is -1.
+        """
+        return self._lookup[1]

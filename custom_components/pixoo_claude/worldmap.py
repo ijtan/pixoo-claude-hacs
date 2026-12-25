@@ -26,7 +26,8 @@ from PIL import Image, ImageDraw
 from .flights import Point
 from .mapview import View
 from .pixelkit.canvas import SIZE
-from .pixelkit.rainmap import ROWS, Ground
+from .pixelkit.model import Ground
+from .pixelkit.rainmap import ROWS
 
 FILE = Path(__file__).with_name("world.map")
 MAGIC = b"PXMAP1"

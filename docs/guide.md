@@ -67,7 +67,7 @@ A usage limit is never critical. It turns red, and comes in front when a level i
 
 ### While the panel is off
 
-What happens while the screen is off or the panel is away is not shown later. There are two exceptions: a value that is still critical, and a job that ended in the last 12 hours.
+What happens while the screen is off or the panel is away is not shown later. There are three exceptions: a value that is still critical, a job that ended in the last 12 hours, and the moon while it is still the same evening.
 
 You wonder why a page is there, or why not? See [Troubleshooting](troubleshooting.md#why-is-my-page-not-shown).
 

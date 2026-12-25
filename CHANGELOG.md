@@ -4,12 +4,17 @@ What changes for you in each version. Breaking changes come first. Small fixes i
 
 ## 2.4.0
 
-Your usage page tells you on which day the week runs out. Also new: the moon and eclipses.
+See the rain around you on a map. Your usage page tells you on which day the week runs out. Also new: the moon and eclipses.
+
+![Three panels: rain 15 km west of Sydney, rain over New York with a scale in miles, and lightning 28 km from Singapore](https://raw.githubusercontent.com/ijtan/pixoo-claude-hacs/main/docs/images/rain-map.png)
 
 ![A full moon, a red moon in an eclipse, and an eclipse of the sun on three panels](https://raw.githubusercontent.com/ijtan/pixoo-claude-hacs/main/docs/images/moon.png)
 
 ### New
 
+- **Rain map**: the rain and snow that the weather radar sees around your home, with the coast, towns and rivers of your area and a ring for the distance. It shows while rain is near and comes in front once when rain arrives. Choose **Add page**, then **Rain map**. With the Blitzortung integration it also shows lightning. See the [guide](https://github.com/ijtan/pixoo-claude-hacs/blob/main/docs/guide.md#rain-map).
+  - This page uses an online service. Weather data by [RainViewer](https://www.rainviewer.com/). It learns your internet address and roughly which area you look at. Without this page nothing changes.
+  - If you also have a rain page, only the first of the two comes in front for the same rain.
 - **When the week runs out**: `OUT THU` in amber means that at this pace your Claude or Codex week is used up on Thursday, long before it resets. It is only said once half of the week is used. You can switch it off under **Say when the week runs out** in the options. See the [guide](https://github.com/ijtan/pixoo-claude-hacs/blob/main/docs/guide.md#when-the-week-runs-out).
 - **Moon**: the moon as it looks from your home, once in the evening around full moon, or every evening. Eclipses of the sun and the moon come by themselves when they start and at their best. Choose **Add page**, then **Moon**. It needs no internet. See the [guide](https://github.com/ijtan/pixoo-claude-hacs/blob/main/docs/guide.md#moon).
 

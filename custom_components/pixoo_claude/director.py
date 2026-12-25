@@ -525,7 +525,9 @@ class Director:
                 if self._safely(rain.title, rain.is_news, now):
                     self._bring_rain_forward(page, Reason.RAIN, now)
             if (rain_map := self._rain_maps.get(page.key)) is not None:
-                self._safely(rain_map.title, rain_map.observe, now)
+                if self._dark_since is None:
+                    # Nobody is asked on the internet for a panel that is off.
+                    self._safely(rain_map.title, rain_map.observe, now)
                 if self._safely(rain_map.title, rain_map.is_news, now):
                     self._bring_rain_forward(page, Reason.RAIN_NEAR, now)
             if (

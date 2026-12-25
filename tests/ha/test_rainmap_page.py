@@ -254,6 +254,24 @@ async def test_a_condition_hides_it(hass, home, radar):
     assert set(await watch(home, 60)) == {"turn"}
 
 
+async def test_nobody_is_asked_while_the_panel_is_off(hass, home, radar):
+    """Also not when a state changes. Soon after it is on, the map is up to date."""
+    radar.clouds = (FAR,)
+    await home.set_up(rain_map(), sensor("sensor.a"))
+    await watch(home, 60)
+    light = {"entity_id": "light.panel_screen"}
+    await hass.services.async_call("light", "turn_off", light, blocking=True)
+    await watch(home, 10)
+    asked = len(radar.asked)
+    for number in range(20):
+        hass.states.async_set("sensor.a", str(number))
+        await watch(home, 120, every=60)
+    assert len(radar.asked) == asked
+    radar.clouds = (NEAR,)
+    await hass.services.async_call("light", "turn_on", light, blocking=True)
+    assert await watch(home, 120)
+
+
 async def test_a_reload_asks_for_nothing_new(hass, home, radar):
     radar.clouds = (NEAR,)
     await home.set_up(rain_map(), sensor("sensor.a"))

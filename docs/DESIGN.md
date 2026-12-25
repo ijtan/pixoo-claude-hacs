@@ -60,6 +60,25 @@ The page condition of 2.2.0 and older, an entity with some states, is still foll
 - Hours are counted in UTC and named in local time, so a night with 23 or 25 hours is right.
 - The page changes when an hour begins or the forecast does. It has no countdown, which an hourly forecast could not keep.
 
+## Rain map
+`rainmap.py` puts the page together from four parts that know nothing of each other.
+- `mapview.py` has the geometry. A lamp is as many kilometres in every direction and at every latitude, so the ring is a circle. The tiles of the radar are Mercator maps, whose scale changes with latitude. So each lamp is looked up at four spots, at the zoom where a pixel is finer than a lamp.
+- `worldmap.py` reads `world.map`, 950 kB for the world, made from Natural Earth by `scripts/build_world_map.py`. It has cells of 5 degrees that are packed one by one, so a few kilobytes are read. Compared with the original outlines at 160 coasts, 0.6 % of the lamps differ, mostly islets that are kept on purpose. Towns and rivers are on it because a coast alone says nothing in Madrid or Delhi. Borders were tried too, and only added clutter.
+- `rainradar.py` fetches from RainViewer. All panels share one feed: the list and the tiles are asked for once for each picture, 5.5 minutes after its time plus up to a minute by lot. After a failure it waits 1 minute, then twice as long each time, up to an hour, or as long as the service asks for. Only whole tiles are fetched, and only from a host of `rainviewer.com`.
+- `strikes.py` listens to the distance sensors of Blitzortung itself. Through the states that the display looks at, two strikes in one moment would be one, and each strike a thousand kilometres away would wake the panel.
+
+What the radar sees is judged like this:
+- Colours are turned back into dBZ. A picture with more than 2 % of other colours is a notice of the service and counts as a failure.
+- Rain is from 15 dBZ, about 0.3 mm in an hour. The steps to more and heavy are those of the rain page.
+- A cloud must be 32 km² large, or 16 km² with mist around it. The radar of Mexico City showed 20 to 26 spots at a time that were no rain, up to 25 km² large, some of them in the same place for half an hour. All had hard edges. So neither how near a spot is nor how long it lasts tells rain from noise, but the mist does.
+- The list of places that radars see is not exact: rain was seen where it lists none. So it only leads to a warning in the form, and rain is proof of the contrary. Where no radar is listed and no rain was seen, the page is hidden, as nobody knows that it is dry.
+
+The rain page and the rain map share when they last came in front (`RainTold`), so the same rain is told once. Lightning never brings a page in front, because Blitzortung does not allow its data to be used for warnings.
+
+Reading tiles, map and geometry happens in the executor. On a desktop computer the geometry takes 60 ms and the map 30 ms, once for a home, and a new picture 20 to 45 ms every 10 minutes. A page keeps about 0.4 MB.
+
+Coordinates, tiles, distances and the map tell where somebody lives. They never go into the log or the diagnostics.
+
 ## Weather
 `outlook.py` names the days (6:00 to 18:00) and nights from now on and takes the first three that a forecast knows.
 - It reads two forecasts: hours, and days or half days. The high of a day comes from the days, because hours that are over are gone from the other. The low of a night comes from the half days or the hours. A daily low is not used for it: some services mean the night before, others the night after.
@@ -111,6 +130,7 @@ The time and date formats live in the frontend profile of a user. An integration
 | `RadarPage` | aircraft within a range of home, the nearest one named |
 | `OverheadPage` | the one aircraft above the house. Never has a turn |
 | `RainPage` | when rain or snow starts or stops. Has no turns while it stays dry |
+| `RainMapPage` | rain around home on a map, with lightning. Has no turns while it is dry |
 | `ClockPage` | the time, the date and the light of the day. No corner clock |
 | `WeatherPage` | the weather now and up to three days or nights to come |
 | `MoonPage` | the moon tonight, or an eclipse. Has no turns by default |

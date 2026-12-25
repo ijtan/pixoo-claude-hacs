@@ -436,8 +436,8 @@ def test_preview_judges_a_reading(
 
 # --- flights --------------------------------------------------------------------
 
-OSLO, BERLIN = Airport("OSL", "Oslo"), Airport("BER", "Berlin")
-NEAR = Flight("ZZ1", "ZZZ1", "Example Air", origin=OSLO, destination=BERLIN)
+LONDON, TOKYO = Airport("LHR", "London"), Airport("HND", "Tokyo")
+NEAR = Flight("ZZ1", "ZZZ1", "Example Air", origin=LONDON, destination=TOKYO)
 
 
 def around(count: int, reach: float) -> RadarPage:
@@ -482,15 +482,15 @@ def test_dots_stay_apart_on_the_scope(count: int, reach: float) -> None:
 
 def test_radar_names_the_nearest_and_its_route() -> None:
     """The route is the large line, because a number says little to people."""
-    far = Flight("ZZ2", origin=BERLIN, destination=OSLO, distance=30, bearing=9)
+    far = Flight("ZZ2", origin=TOKYO, destination=LONDON, distance=30, bearing=9)
     page = RadarPage("Radar", (far, replace(NEAR, distance=4.2, bearing=90)), 50)
     found = marks(page)
     height = {mark.what: mark.box.h for mark in found}
-    assert height["OSL"] == height["BER"] == 7
+    assert height["LHR"] == height["HND"] == 7
     assert height["ZZ1"] == height["4.2"] == 5
     assert "ZZ2" not in height
     where = {mark.what: mark.box.x for mark in found}
-    assert where["OSL"] < where["BER"]
+    assert where["LHR"] < where["HND"]
 
 
 @pytest.mark.parametrize(
@@ -499,9 +499,9 @@ def test_radar_names_the_nearest_and_its_route() -> None:
         (Flight(callsign="T7ABC"), {"T7ABC"}),
         (Flight("N/A", "N/A", "Example"), {"EXAMPLE"}),
         (Flight(), {"NO NAME"}),
-        (Flight("ZZ1", destination=BERLIN), {"TO", "BERLIN", "ZZ1"}),
-        (Flight("ZZ1", origin=BERLIN), {"FROM", "BERLIN", "ZZ1"}),
-        (Flight("ZZ1", origin=Airport("BER")), {"FROM", "BER", "ZZ1"}),
+        (Flight("ZZ1", destination=TOKYO), {"TO", "TOKYO", "ZZ1"}),
+        (Flight("ZZ1", origin=TOKYO), {"FROM", "TOKYO", "ZZ1"}),
+        (Flight("ZZ1", origin=Airport("HND")), {"FROM", "HND", "ZZ1"}),
     ],
 )
 def test_radar_without_a_whole_route(flight: Flight, wanted: set[str]) -> None:
@@ -519,7 +519,7 @@ def test_radar_shows_only_what_is_in_range() -> None:
 
 @pytest.mark.parametrize(
     ("home", "wanted"),
-    [("OSL", ["TO", "BERLIN"]), ("BER", ["FROM", "OSLO"]), ("", ["TO", "BERLIN"])],
+    [("LHR", ["TO", "TOKYO"]), ("HND", ["FROM", "LONDON"]), ("", ["TO", "TOKYO"])],
 )
 def test_overhead_names_the_city_that_is_not_here(home: str, wanted: list[str]) -> None:
     """Nobody needs to be told where they live."""

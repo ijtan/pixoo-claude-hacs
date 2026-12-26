@@ -59,7 +59,7 @@ def frames(page: RadarPage) -> int:
 def draw(
     canvas: Canvas, page: RadarPage, style: Style, theme: Theme, phase: int | None
 ) -> None:
-    """Draw the scope, and name the nearest aircraft below it."""
+    """Draw the scope, and name the nearest aircraft below it, or the one coming."""
     del style  # no room for the clock
     reach = max(0.1, finite(page.reach) or 50.0)
     seen = [
@@ -69,7 +69,7 @@ def draw(
         and (bearing := finite(flight.bearing)) is not None
         and 0 <= far <= reach
     ]
-    seen.sort(key=lambda item: item[0])
+    seen.sort(key=lambda item: (not item[2].coming, item[0]))
 
     _scope(canvas, theme, None if phase is None else phase * 72 + 36)
     unit = unit_text(page.unit).upper()

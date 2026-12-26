@@ -348,6 +348,70 @@ async def test_without_bounds_home_assistant_knows_home(hass, home, sky):
     assert [f.distance for f in home.page.flights] == [5.0]
 
 
+# The closer radar
+
+
+def radars_since(home, moment):
+    """Return the radars that were shown, without the frames of the beam."""
+    return [p for p in home.seen_since(moment) if isinstance(p, RadarPage)]
+
+
+@pytest.mark.parametrize("knots", [130, 250, 470])
+@pytest.mark.parametrize("others", [0, 1])
+async def test_the_one_that_comes_is_seen_flying_in(hass, home, sky, knots, others):
+    """On a radar of 50 km it would be in the middle from the start."""
+    sky.planes = [Plane("ZZ1", -12, 0.3, 90, knots=knots)]
+    sky.planes += [Plane("ZZ2", 0.5, 1.5, 0, knots=0)] * others
+    await home.set_up(flights(sky, how_often="events"), sensor("sensor.a"))
+    await sky.fly(12 / (knots * KNOT))
+    shown = radars_since(home, 0)
+    assert len({page.reach for page in shown}) == 1, "the scale may not jump"
+    (reach,) = {page.reach for page in shown}
+    away = [f.distance / reach for page in shown for f in page.flights if f.coming]
+    assert len(away) == len(shown)
+    assert 0.6 <= away[0] <= 1
+    assert away == sorted(away, reverse=True)
+    assert away[0] - away[-1] >= 0.3
+    assert len(set(away)) >= 4
+
+
+async def test_zoom_is_a_choice(hass, home, sky):
+    sky.planes = [Plane("ZZ1", -10, 0, 90)]
+    await home.set_up(
+        flights(sky, how_often="events", zoom_in=False), sensor("sensor.a")
+    )
+    await sky.fly(90)
+    assert {page.reach for page in radars_since(home, 0)} == {50}
+
+
+async def test_radar_of_its_own_turn_keeps_its_range(hass, home, sky):
+    sky.planes = [Plane("ZZ1", -20, 30, 90, knots=0)]
+    await home.set_up(flights(sky))
+    await sky.fly(60)
+    assert {page.reach for page in radars_since(home, 0) if page.flights} == {50}
+
+
+@pytest.mark.parametrize("zoom_in", [True, False])
+async def test_small_range_never_hides_the_one_that_comes(hass, home, sky, zoom_in):
+    sky.planes = [Plane("ZZ1", -10, 0, 90)]
+    await home.set_up(
+        flights(sky, how_often="events", radar_km=2, zoom_in=zoom_in),
+        sensor("sensor.a"),
+    )
+    await sky.fly(90)
+    shown = radars_since(home, 0)
+    assert shown
+    assert all(any(f.coming for f in page.flights) for page in shown)
+
+
+async def test_closer_radar_in_miles(hass, home, sky):
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    sky.planes = [Plane("ZZ1", -10, 0, 90)]
+    await home.set_up(flights(sky, how_often="events"), sensor("sensor.a"))
+    await sky.fly(90)
+    assert {(p.reach, p.unit) for p in radars_since(home, 0)} == {(4, "mi")}
+
+
 # Overhead
 
 
@@ -717,6 +781,7 @@ async def test_flights_page_flow_and_change(hass, home, sky):
     assert result["data"] == {
         "kind": "flights",
         "entity_id": sky.entity_id,
+        "zoom_in": True,
         "overhead_km": 1.0,
         "altitude_unit": "auto",
         "how_often": "events",
@@ -733,6 +798,7 @@ async def test_flights_page_flow_and_change(hass, home, sky):
             "title": "Sky",
             "entity_id": small.entity_id,
             "radar_range": 30,
+            "zoom_in": False,
             "overhead_distance": 0,
             "altitude_unit": "ft",
             "when": {"dwell": 12, "how_often": "minutes", "every_minutes": 5},
@@ -743,6 +809,7 @@ async def test_flights_page_flow_and_change(hass, home, sky):
         "kind": "flights",
         "entity_id": small.entity_id,
         "radar_km": 30.0,
+        "zoom_in": False,
         "overhead_km": 0.0,
         "altitude_unit": "ft",
         "how_often": "minutes",

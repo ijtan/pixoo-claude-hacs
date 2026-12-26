@@ -47,7 +47,8 @@ The page condition of 2.2.0 and older, an entity with some states, is still foll
 `flights.py` reads the `flights` and `bounds` of a Flightradar24 sensor. The middle of the area is home.
 - An update comes every 20 s, and an airliner flies 2 to 5 km in that time. So positions are moved along the heading, for at most 90 s, and the time overhead comes from the predicted closest approach. A position that the feed repeats keeps its age.
 - The radar comes `LEAD` = 30 s before a predicted pass, and stays while a pass of that aircraft is predicted at all. After a radar the next one has to wait 2 minutes, also when the aircraft turned away. The aircraft itself is still shown when it is overhead, also after something else covered it, for as long as at least 3 seconds are left.
-- The radar is looked at again every 10 s while something flies. It is a value update like any other: single pictures, at least 5 s apart, and only when a lamp changes.
+- While one is coming, the radar reaches only a little farther than that aircraft is away (`ZOOMS`). In the last 30 s it flies 2 to 7 km, which is one to three lamps on a radar of 50 km. The reach is chosen once for each visit, because a radar that follows the aircraft makes it seem to stand still. It only grows, when an update puts the aircraft outside.
+- The radar is looked at again every 10 s while something flies, and every 5 s while one is coming. It is a value update like any other: single pictures, at least 5 s apart, and only when a lamp changes.
 - Positions, bounds and distances tell where somebody lives. They never go into diagnostics or the log, and `pixelkit` gets only distance and direction.
 
 ## Forecasts

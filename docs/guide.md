@@ -154,7 +154,7 @@ Under **Details** you can add an icon, an extra line such as the name of the pri
 
 This page needs the [Flightradar24](https://github.com/AlexandrErohin/home-assistant-flightradar24) integration. When an aircraft is about to fly over you, two things follow each other:
 
-- **The radar** comes about 30 seconds before. If the aircraft turns away, it leaves at once. Your home is in the middle. The nearest aircraft is drawn larger, with its route, flight number and distance below. The green number is how many there are.
+- **The radar** comes about 30 seconds before. It moves closer for this, to a few kilometres around you, so you see the aircraft fly in from the edge. If the aircraft turns away, the radar leaves at once. Your home is in the middle and north is at the top. The aircraft that is coming is drawn larger, with its route, flight number and distance below. When the radar has a turn of its own, that is the nearest one. The green number is how many there are.
 - **The aircraft overhead** is shown while it passes, for up to 30 seconds, once. Then your pages go on.
 
 Alerts, messages and all other events go first. The aircraft comes back after them if it is still overhead. There are at least 2 minutes between two aircraft, so a busy airport does not own the panel. The same aircraft counts again after it was gone for 10 minutes.
@@ -172,6 +172,7 @@ A new page is **Only when something happens**. If you want to see the radar more
 |---|---|---|
 | **Flightradar24 sensor** | The widest area | Its sensor **Current in area** |
 | **Radar range** | The whole area | From your home to the outer ring |
+| **Zoom in when one is coming** | On | The radar moves closer for the aircraft that is about to fly over you. Off, it keeps its range, and on a wide one the aircraft is in the middle from the start |
 | **Overhead means within** | 1 km (0.6 mi) | How close it must pass, measured along the ground. With more, one far to the side may be shown instead of the one above you. 0 switches this part off |
 | **Altitude in** | Automatic | Metres if Home Assistant uses kilometres, feet if it uses miles. You can also choose one |
 

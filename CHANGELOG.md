@@ -2,6 +2,12 @@
 
 What changes for you in each version. Breaking changes come first. Small fixes in between are on the [Releases](https://github.com/ijtan/pixoo-claude-hacs/releases) page.
 
+## 2.4.1
+
+### Better
+
+- **Flights**: the radar zooms in on the aircraft that is about to fly over you, so you see it fly in from the edge. On a wide radar it was in the middle from the start and hardly moved. It also names that aircraft, also when another one is nearer. To keep the old range, switch off **Zoom in when one is coming** on the page.
+
 ## 2.4.0
 
 See the rain around you on a map. Also new: the moon and eclipses.

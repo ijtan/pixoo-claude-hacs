@@ -131,6 +131,7 @@ from .const import (
     CONF_WARN,
     CONF_WIDGET,
     CONF_ZERO_IS_OFF,
+    CONF_ZOOM_IN,
     DATE_DAY_MONTH,
     DATE_MONTH_DAY,
     DATE_WEEKDAY,
@@ -953,6 +954,7 @@ class PageFlow(ConfigSubentryFlow):
                 vol.Required(CONF_TITLE): TextSelector(),
                 vol.Required(CONF_ENTITY_ID): choice,
                 vol.Optional(FIELD_RADAR): _number(1, 500, unit, None),
+                vol.Required(CONF_ZOOM_IN, default=True): BooleanSelector(),
                 vol.Required(
                     FIELD_OVERHEAD,
                     default=round(_from_km(DEFAULT_OVERHEAD_KM, unit), 1),

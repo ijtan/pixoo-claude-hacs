@@ -753,7 +753,9 @@ class Director:
                 Level.AIRCRAFT.name,
                 page.key,
                 float("inf"),
-                page.build,
+                partial(
+                    source.radar, aircraft=aircraft, zoom=source.zoom(aircraft, now)
+                ),
                 now,
                 allowed=still_comes,
                 on_shown=source.radar_shown,

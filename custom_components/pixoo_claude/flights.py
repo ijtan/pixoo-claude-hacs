@@ -27,6 +27,7 @@ from .const import (
     CONF_ENTITY_ID,
     CONF_OVERHEAD_KM,
     CONF_RADAR_KM,
+    CONF_ZOOM_IN,
     DEFAULT_OVERHEAD_KM,
 )
 from .pixelkit.model import Airport, Flight, OverheadPage, RadarPage
@@ -48,6 +49,12 @@ MAX_AGE = 90.0
 """Seconds an aircraft is followed without a new position. Some updates get lost."""
 RADAR_STEP = 10.0
 """Seconds after which aircraft have moved enough to look again."""
+COMING_STEP = 5.0
+"""The same while one is coming, as it moves faster on the closer radar."""
+ZOOMS = (2, 3, 4, 6, 8, 10, 15, 20, 30, 50, 75, 100, 150, 200, 300, 500)
+"""How far the closer radar may reach, in the unit of the page."""
+ZOOM_ROOM = 1.1
+"""How much farther it reaches than the aircraft is away, so that it is well inside."""
 SHORTEST_PASS = 12.0
 LONGEST_PASS = 30.0
 """How long one aircraft is shown, however fast or slow it goes by."""
@@ -254,6 +261,7 @@ class FlightSource:
         self.title = title
         self.entity_id = str(data.get(CONF_ENTITY_ID) or "")
         self._radar_km = to_number(data.get(CONF_RADAR_KM))
+        self._zoom_in = bool(data.get(CONF_ZOOM_IN, True))
         radius = to_number(data.get(CONF_OVERHEAD_KM))
         self._radius = DEFAULT_OVERHEAD_KM if radius is None else max(0.0, radius)
         self._altitude_choice = str(data.get(CONF_ALTITUDE_UNIT))
@@ -364,14 +372,28 @@ class FlightSource:
             kilometres, UnitOfLength.KILOMETERS, self._unit
         )
 
-    def radar(self, now: float) -> RadarPage | None:
-        """Return the page, also with a clear sky. None when nobody knows."""
+    def radar(
+        self, now: float, aircraft: str = "", zoom: float | None = None
+    ) -> RadarPage | None:
+        """Return the page, also with a clear sky. None when nobody knows.
+
+        The aircraft that is coming is the one it names. A zoom is how far the
+        radar reaches then, in the unit of the page.
+        """
         if not self.observe(now):
             return None
+        reach = self._shown(self._reach)
+        if zoom is not None:
+            reach = min(reach, zoom)
+        if (track := self._tracks.get(aircraft)) is not None:
+            # Never leave out the one it is about: the range may be chosen small, and
+            # an update may put it farther away than it was thought to be.
+            far = self._shown(track.far(now))
+            reach = reach if far <= reach else _closest(far)
         flights = []
-        for _, track in self._airborne(now):
+        for key, track in self._airborne(now):
             east, north = track.where(now)
-            if (far := math.hypot(east, north)) > self._reach:
+            if self._shown(far := math.hypot(east, north)) > reach:
                 continue
             flights.append(
                 replace(
@@ -381,11 +403,20 @@ class FlightSource:
                     bearing=round(math.degrees(math.atan2(east, north))) % 360,
                     altitude_ft=None,
                     climb_fpm=None,
+                    coming=key == aircraft,
                 )
             )
-        return RadarPage(
-            self.title, tuple(flights), round(self._shown(self._reach), 1), self._unit
-        )
+        return RadarPage(self.title, tuple(flights), round(reach, 1), self._unit)
+
+    def zoom(self, aircraft: str, now: float) -> float | None:
+        """Return how far the radar reaches while this aircraft comes.
+
+        It is chosen once. Would it follow the aircraft, that seemed to stand still.
+        """
+        track = self._tracks.get(aircraft)
+        if not self._zoom_in or track is None:
+            return None
+        return _closest(self._shown(track.far(now)))
 
     # Overhead
 
@@ -460,12 +491,20 @@ class FlightSource:
             return None
         times = [now + RADAR_STEP]
         for crossing, _, _ in self._expected(now):
+            if self._zoom_in and crossing.start - LEAD <= now < crossing.start:
+                times.append(now + COMING_STEP)
             start = max(crossing.start, self._passes.rest_until)
             if now < start < crossing.end:
                 times.append(start)
             if (lead := crossing.start - LEAD) > now:
                 times.append(lead)
         return min(times)
+
+
+def _closest(far: float) -> float:
+    """Return the reach of the closest radar that shows something this far away."""
+    room = far * ZOOM_ROOM
+    return next((zoom for zoom in ZOOMS if zoom >= room), room)
 
 
 def _local(data: Mapping[str, Any], home: Point) -> str:

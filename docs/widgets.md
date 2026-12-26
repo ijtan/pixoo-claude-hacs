@@ -156,6 +156,7 @@ Any widget works in any place. Where one does not suit, the nearest that does is
 | `origin`, `destination` | `{"code": "LHR", "city": "London"}` |
 | `altitude_ft`, `climb_fpm`, `heading` | Feet, feet per minute, degrees |
 | `distance`, `bearing` | From home, in the unit of the page, and in degrees |
+| `coming` | It will be overhead soon, so the radar names it and not the nearest one |
 
 `RainHour`, in the `hours` of a rain page, from the current hour on:
 

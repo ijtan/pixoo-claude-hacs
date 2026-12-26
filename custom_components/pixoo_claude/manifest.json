@@ -11,5 +11,5 @@
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/ijtan/pixoo-claude-hacs/issues",
   "requirements": [],
-  "version": "2.4.0"
+  "version": "2.4.1"
 }

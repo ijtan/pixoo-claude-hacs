@@ -106,6 +106,7 @@ CONF_DETAIL_ENTITY: Final = "detail_entity"
 CONF_DONE_MINUTES: Final = "done_minutes"
 
 CONF_RADAR_KM: Final = "radar_km"
+CONF_ZOOM_IN: Final = "zoom_in"
 CONF_OVERHEAD_KM: Final = "overhead_km"
 CONF_ALTITUDE_UNIT: Final = "altitude_unit"
 

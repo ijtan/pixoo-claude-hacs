@@ -493,6 +493,15 @@ def test_radar_names_the_nearest_and_its_route() -> None:
     assert where["LHR"] < where["HND"]
 
 
+def test_radar_names_the_one_that_is_coming() -> None:
+    """Another one may be nearer and just pass by."""
+    other = Flight("ZZ2", distance=2, bearing=200, heading=200)
+    coming = replace(NEAR, distance=4.2, bearing=90, coming=True)
+    found = words(RadarPage("Radar", (other, coming), 6))
+    assert {"ZZ1", "4.2", "LHR", "2"} <= set(found)
+    assert "ZZ2" not in found
+
+
 @pytest.mark.parametrize(
     ("flight", "wanted"),
     [

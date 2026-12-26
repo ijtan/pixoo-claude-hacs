@@ -164,6 +164,8 @@ class Flight:
     """From home, in the unit of the page."""
     bearing: float | None = None
     """Direction from home to the aircraft, in degrees."""
+    coming: bool = False
+    """It will be overhead soon, so a radar names it and not the nearest one."""
 
 
 @dataclass(frozen=True, slots=True)
